@@ -4,6 +4,7 @@ import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import { QueryError } from "@/components/molecules/query-error";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -51,8 +52,13 @@ const schema = yup.object({
     .array()
     .of(yup.string().required())
     .required()
-    .min(1, "Select at least one member who attended"),
+    .test(
+      "attendees",
+      "Select at least one member who attended, or mark the rest as no-show",
+      (ids, ctx) => ids.length > 0 || Boolean(ctx.parent.markRemainingAsNoShow),
+    ),
   notes: yup.string().defined(),
+  markRemainingAsNoShow: yup.boolean().defined(),
 });
 
 type FormValues = yup.InferType<typeof schema>;
@@ -81,7 +87,6 @@ export function AddClassAttendanceModal({
   const { mutateAsync: addAttendance, isPending } =
     useAddClassScheduleAttendanceMutation();
   const [proof, setProof] = useState<File | null>(null);
-  const [confirmingNoShows, setConfirmingNoShows] = useState(false);
 
   // Only sessions that have started can be marked, latest first.
   const sessions = useMemo(
@@ -94,7 +99,12 @@ export function AddClassAttendanceModal({
 
   const form = useForm<FormValues>({
     resolver: yupResolver(schema),
-    defaultValues: { classScheduleId: "", memberIds: [], notes: "" },
+    defaultValues: {
+      classScheduleId: "",
+      memberIds: [],
+      notes: "",
+      markRemainingAsNoShow: false,
+    },
   });
   const [sessionId, selectedIds] = useWatch({
     control: form.control,
@@ -139,9 +149,9 @@ export function AddClassAttendanceModal({
         classScheduleId: sessions[0]?.id ?? "",
         memberIds: [],
         notes: "",
+        markRemainingAsNoShow: false,
       });
       setProof(null);
-      setConfirmingNoShows(false);
     }
     wasOpen.current = open;
   }, [open, sessions, form]);
@@ -161,8 +171,6 @@ export function AddClassAttendanceModal({
     );
   }, [open, bookings, booked, sessionId, form]);
 
-  useEffect(() => setConfirmingNoShows(false), [sessionId, selectedIds]);
-
   const noShowCount = booked.filter(
     (b) => !selectedIds.includes(b.memberId),
   ).length;
@@ -178,10 +186,6 @@ export function AddClassAttendanceModal({
   };
 
   const onSubmit = async (data: FormValues) => {
-    if (noShowCount > 0 && !confirmingNoShows) {
-      setConfirmingNoShows(true);
-      return;
-    }
     try {
       await addAttendance({
         classId: classItem.id,
@@ -190,6 +194,7 @@ export function AddClassAttendanceModal({
           memberIds: data.memberIds,
           notes: data.notes.trim() || undefined,
           attendanceProof: proof ?? undefined,
+          markRemainingAsNoShow: data.markRemainingAsNoShow || undefined,
         },
       });
       showSuccess("Attendance recorded", "Attendance was saved.");
@@ -208,8 +213,10 @@ export function AddClassAttendanceModal({
         <DialogHeader>
           <DialogTitle>Add attendance</DialogTitle>
           <DialogDescription>
-            Booked members are ticked for you. Untick anyone who didn't attend:
-            they are marked as no-show, which can't be undone.
+            Booked members are ticked for you. Anyone left unticked stays booked
+            and is settled automatically after the session, or you can mark them
+            as no-show below. Entries can be corrected afterwards from the
+            session roster.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -321,12 +328,29 @@ export function AddClassAttendanceModal({
               />
             </div>
 
-            {confirmingNoShows ? (
-              <p role="alert" className="text-destructive text-sm font-medium">
-                {noShowCount} booked member{noShowCount === 1 ? "" : "s"} will be
-                marked as no-show. Save again to confirm.
-              </p>
-            ) : null}
+            <FormField
+              control={form.control}
+              name="markRemainingAsNoShow"
+              render={({ field }) => (
+                <FormItem className="flex items-start gap-2">
+                  <FormControl>
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={(v) => field.onChange(v === true)}
+                    />
+                  </FormControl>
+                  <div className="grid gap-1">
+                    <FormLabel className="font-normal">
+                      Mark the {noShowCount} booked member
+                      {noShowCount === 1 ? "" : "s"} not ticked as no-show
+                    </FormLabel>
+                    <p className="text-muted-foreground text-xs">
+                      Only works once the session has ended.
+                    </p>
+                  </div>
+                </FormItem>
+              )}
+            />
 
             <DialogFooter>
               <Button
@@ -342,7 +366,7 @@ export function AddClassAttendanceModal({
                 loading={isPending}
                 disabled={sessions.length === 0 || !roster.isSuccess}
               >
-                {confirmingNoShows ? "Confirm and save" : "Save attendance"}
+                Save attendance
               </Button>
             </DialogFooter>
           </form>

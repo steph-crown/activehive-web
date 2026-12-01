@@ -34,12 +34,20 @@ import { useLocationsQuery } from "@/features/locations/services";
 import { useToast } from "@/hooks/use-toast";
 import { formatDisplayDateTime } from "@/lib/display-datetime";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
-import { IconPlus } from "@tabler/icons-react";
+import { IconDots, IconPlus } from "@tabler/icons-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import * as React from "react";
 import { type ColumnDef } from "@tanstack/react-table";
 import {
   useAssignTrainerToMemberMutation,
+  useReassignTrainerMutation,
   useTrainerAssignmentsQuery,
+  useUnassignTrainerMutation,
   useTrainersQuery,
 } from "../services";
 import type { TrainerAssignment } from "../types";
@@ -89,12 +97,13 @@ function AssignmentsTableSkeleton() {
             <TableHead>Location</TableHead>
             <TableHead>Notes</TableHead>
             <TableHead>Assigned</TableHead>
+            <TableHead>Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {Array.from({ length: 8 }, (_, i) => (
             <TableRow key={i}>
-              {Array.from({ length: 5 }, (_, j) => (
+              {Array.from({ length: 6 }, (_, j) => (
                 <TableCell key={j}>
                   <Skeleton className="h-4 w-full max-w-[140px]" />
                 </TableCell>
@@ -154,6 +163,54 @@ export function TrainerAssignmentsPage() {
 
   const { mutateAsync: assignTrainer, isPending: isAssigning } =
     useAssignTrainerToMemberMutation();
+  const { mutateAsync: unassignTrainer, isPending: isUnassigning } =
+    useUnassignTrainerMutation();
+  const { mutateAsync: reassignTrainer, isPending: isReassigning } =
+    useReassignTrainerMutation();
+  const [unassignTarget, setUnassignTarget] =
+    React.useState<TrainerAssignment | null>(null);
+  const [reassignTarget, setReassignTarget] =
+    React.useState<TrainerAssignment | null>(null);
+  const [newTrainerId, setNewTrainerId] = React.useState("");
+  const { data: reassignTrainers = [], isLoading: reassignTrainersLoading } =
+    useTrainersQuery(
+      reassignTarget ? { locationId: reassignTarget.locationId } : {},
+      { enabled: Boolean(reassignTarget) },
+    );
+
+  const handleUnassign = async () => {
+    if (!unassignTarget) return;
+    try {
+      await unassignTrainer(unassignTarget.id);
+      showSuccess("Trainer unassigned", "The assignment has been ended.");
+      setUnassignTarget(null);
+    } catch (error) {
+      showError(
+        "Could not unassign trainer",
+        getApiErrorMessage(error, "Something went wrong. Please try again."),
+      );
+    }
+  };
+
+  const handleReassign = async () => {
+    if (!reassignTarget || !newTrainerId) return;
+    try {
+      await reassignTrainer({
+        currentTrainerId: reassignTarget.trainerId,
+        newTrainerId,
+        memberId: reassignTarget.memberId,
+        locationId: reassignTarget.locationId,
+      });
+      showSuccess("Trainer reassigned", "The member has a new trainer.");
+      setReassignTarget(null);
+      setNewTrainerId("");
+    } catch (error) {
+      showError(
+        "Could not reassign trainer",
+        getApiErrorMessage(error, "Something went wrong. Please try again."),
+      );
+    }
+  };
 
   const { data: assignTrainers = [], isLoading: assignTrainersLoading } =
     useTrainersQuery(
@@ -242,6 +299,40 @@ export function TrainerAssignmentsPage() {
         <span className="text-muted-foreground text-sm">
           {formatDisplayDateTime(row.original.assignedAt)}
         </span>
+      ),
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      cell: ({ row }) => (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              aria-label={`Actions for ${formatMemberCell(row.original)}`}
+            >
+              <IconDots className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onClick={() => {
+                setNewTrainerId("");
+                setReassignTarget(row.original);
+              }}
+            >
+              Reassign trainer
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="text-red-600 focus:text-red-600"
+              onClick={() => setUnassignTarget(row.original)}
+            >
+              Unassign trainer
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       ),
     },
   ];
@@ -419,6 +510,101 @@ export function TrainerAssignmentsPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(unassignTarget)}
+        onOpenChange={(open) => {
+          if (!open) setUnassignTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unassign trainer</DialogTitle>
+            <DialogDescription>
+              {unassignTarget
+                ? `${formatTrainerCell(unassignTarget)} will no longer be assigned to ${formatMemberCell(unassignTarget)}.`
+                : null}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setUnassignTarget(null)}
+              disabled={isUnassigning}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              loading={isUnassigning}
+              onClick={() => void handleUnassign()}
+            >
+              Unassign
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(reassignTarget)}
+        onOpenChange={(open) => {
+          if (!open) setReassignTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reassign trainer</DialogTitle>
+            <DialogDescription>
+              {reassignTarget
+                ? `Move ${formatMemberCell(reassignTarget)} from ${formatTrainerCell(reassignTarget)} to another trainer at ${formatLocationCell(reassignTarget)}.`
+                : null}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="reassign-trainer">New trainer</Label>
+            <Select
+              value={newTrainerId || undefined}
+              onValueChange={setNewTrainerId}
+              disabled={reassignTrainersLoading}
+            >
+              <SelectTrigger id="reassign-trainer" className="!h-10 w-full">
+                <SelectValue
+                  placeholder={
+                    reassignTrainersLoading
+                      ? "Loading trainers…"
+                      : "Select trainer"
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {reassignTrainers
+                  .filter((t) => t.id !== reassignTarget?.trainerId)
+                  .map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      {trainerDisplayName(t)}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setReassignTarget(null)}
+              disabled={isReassigning}
+            >
+              Cancel
+            </Button>
+            <Button
+              loading={isReassigning}
+              disabled={!newTrainerId}
+              onClick={() => void handleReassign()}
+            >
+              Reassign
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </DashboardLayout>

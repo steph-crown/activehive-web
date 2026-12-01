@@ -58,8 +58,11 @@ export type GymLocation = {
     activeMembers: number;
     totalTrainers: number;
     activeTrainers: number;
+    totalClasses?: number;
+    activeClasses?: number;
     monthlyRevenue: number;
     todaysCheckIns: number;
+    averageAttendance?: number;
   };
 };
 
@@ -173,3 +176,18 @@ export type LocationOperatingHoursDay = {
 export type PutLocationOperatingHoursPayload = {
   operatingHours: LocationOperatingHoursDay[];
 };
+
+/** PATCH `/api/gym-owner/locations/{id}`: send only what changed. */
+export type UpdateLocationPayload = Partial<{
+  locationName: string;
+  /** Street line. */
+  address: string;
+  city: string;
+  state: string;
+  zipCode: string;
+  country: string;
+  phone: string;
+  email: string;
+  /** Only `true` is accepted; it moves the headquarters here. */
+  isHeadquarters: true;
+}>;

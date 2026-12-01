@@ -10,6 +10,7 @@ import {
   formatScheduleDateOnly,
   formatScheduleTimeRange12h,
 } from "../utils/format-schedule-display";
+import { AddSessionDialog } from "./add-session-dialog";
 import {
   CancelSessionDialog,
   EditSeriesDialog,
@@ -112,6 +113,7 @@ export function SessionsCard({ classItem }: { classItem: Class }) {
   const [cancelling, setCancelling] = useState<ClassSchedule | null>(null);
   const [isEditingSeries, setIsEditingSeries] = useState(false);
   const [isEndingSeries, setIsEndingSeries] = useState(false);
+  const [isAddingSession, setIsAddingSession] = useState(false);
   const { upcoming, past } = splitSessions(classItem.schedules ?? []);
   const rule = classItem.recurrence;
   const seriesEnded = Boolean(
@@ -120,7 +122,12 @@ export function SessionsCard({ classItem }: { classItem: Class }) {
 
   return (
     <Card className="rounded-md bg-card p-6 shadow-none">
-      <h2 className="text-xl font-semibold">Schedules</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold">Schedules</h2>
+        <Button variant="outline" size="sm" onClick={() => setIsAddingSession(true)}>
+          Add session
+        </Button>
+      </div>
       {rule ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
           <p className="text-sm">{describeRecurrence(rule)}</p>
@@ -154,6 +161,11 @@ export function SessionsCard({ classItem }: { classItem: Class }) {
         emptyMessage="No past sessions."
       />
 
+      <AddSessionDialog
+        classItem={classItem}
+        open={isAddingSession}
+        onClose={() => setIsAddingSession(false)}
+      />
       <EditSessionDialog
         classId={classItem.id}
         session={editing}

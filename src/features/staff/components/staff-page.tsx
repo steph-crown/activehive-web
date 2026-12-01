@@ -23,8 +23,18 @@ import {
   staffDisplayStatus,
   staffStatusVariant,
 } from "../lib/staff-display";
+import { useAccess } from "@/features/access/hooks/use-access";
+import { PERMISSIONS } from "@/features/access/lib/permissions";
+import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
+import { EditStaffModal } from "./edit-staff-modal";
 import { QueryError } from "@/components/molecules/query-error";
-import { useStaffQuery, useResendStaffInvitationMutation } from "../services";
+import {
+  useStaffQuery,
+  useResendStaffInvitationMutation,
+  useSetStaffStatusMutation,
+  useDeleteStaffMutation,
+} from "../services";
+import type { StaffStatusValue } from "../types";
 import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import type { Staff } from "../types";
@@ -121,6 +131,13 @@ const staffColumns: ColumnDef<Staff>[] = [
 export function StaffPage() {
   const { showSuccess, showError } = useToast();
   const resendInvitation = useResendStaffInvitationMutation();
+  const setStatus = useSetStaffStatusMutation();
+  const deleteStaff = useDeleteStaffMutation();
+  const { can } = useAccess();
+  const canEdit = can(PERMISSIONS.staffUsersEdit);
+  const canDelete = can(PERMISSIONS.staffUsersDelete);
+  const [isEditOpen, setIsEditOpen] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] = React.useState<Staff | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false);
   const [selectedStaff, setSelectedStaff] = React.useState<Staff | null>(null);
   const [isChangeRoleOpen, setIsChangeRoleOpen] = React.useState(false);
@@ -195,6 +212,35 @@ export function StaffPage() {
     }
   };
 
+  const handleSetStatus = async (staffMember: Staff, status: StaffStatusValue) => {
+    try {
+      await setStatus.mutateAsync({ staffId: staffMember.id, status });
+      showSuccess(
+        "Status updated",
+        `${staffFullName(staffMember)} is now ${status}.`,
+      );
+    } catch (error) {
+      showError(
+        "Couldn't change status",
+        getApiErrorMessage(error, "Please try again."),
+      );
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteStaff.mutateAsync(deleteTarget.id);
+      showSuccess("Staff deleted", `${staffFullName(deleteTarget)} was removed.`);
+      setDeleteTarget(null);
+    } catch (error) {
+      showError(
+        "Couldn't delete staff",
+        getApiErrorMessage(error, "Please try again."),
+      );
+    }
+  };
+
   const handleAssignLocations = (staffMember: Staff) => {
     setSelectedStaff(staffMember);
     setIsAssignLocationsOpen(true);
@@ -236,6 +282,16 @@ export function StaffPage() {
                 View Details
               </DropdownMenuItem>
               <DropdownMenuSeparator />
+              {canEdit ? (
+                <DropdownMenuItem
+                  onClick={() => {
+                    setSelectedStaff(staffMember);
+                    setIsEditOpen(true);
+                  }}
+                >
+                  Edit
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem onClick={() => handleChangeRole(staffMember)}>
                 Change role
               </DropdownMenuItem>
@@ -250,6 +306,43 @@ export function StaffPage() {
                   onClick={() => void handleResendInvitation(staffMember)}
                 >
                   Resend invitation
+                </DropdownMenuItem>
+              ) : null}
+              {canEdit ? (
+                <>
+                  <DropdownMenuSeparator />
+                  {staffMember.status !== "active" ? (
+                    <DropdownMenuItem
+                      disabled={setStatus.isPending}
+                      onClick={() => void handleSetStatus(staffMember, "active")}
+                    >
+                      Activate
+                    </DropdownMenuItem>
+                  ) : null}
+                  {staffMember.status !== "inactive" ? (
+                    <DropdownMenuItem
+                      disabled={setStatus.isPending}
+                      onClick={() => void handleSetStatus(staffMember, "inactive")}
+                    >
+                      Deactivate
+                    </DropdownMenuItem>
+                  ) : null}
+                  {staffMember.status !== "suspended" ? (
+                    <DropdownMenuItem
+                      disabled={setStatus.isPending}
+                      onClick={() => void handleSetStatus(staffMember, "suspended")}
+                    >
+                      Suspend
+                    </DropdownMenuItem>
+                  ) : null}
+                </>
+              ) : null}
+              {canDelete ? (
+                <DropdownMenuItem
+                  className="text-red-600 focus:text-red-600"
+                  onClick={() => setDeleteTarget(staffMember)}
+                >
+                  Delete
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuContent>
@@ -329,6 +422,23 @@ export function StaffPage() {
         onOpenChange={setIsAssignLocationsOpen}
         staff={selectedStaff}
         onSuccess={handleActionSuccess}
+      />
+
+      <EditStaffModal
+        open={isEditOpen}
+        onOpenChange={setIsEditOpen}
+        staff={selectedStaff}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete staff member?"
+        description={`${deleteTarget ? staffFullName(deleteTarget) : "This person"} will lose access immediately. This can't be undone.`}
+        confirmLabel="Delete"
+        destructive
+        loading={deleteStaff.isPending}
+        onConfirm={() => void handleDelete()}
+        onClose={() => setDeleteTarget(null)}
       />
 
       <ViewStaffModal

@@ -109,3 +109,15 @@ export type ChangeSubscriptionPlanPayload = {
   prorate?: boolean;
   extendEndDate?: boolean;
 };
+
+export type RenewalHistoryEntry = {
+  paymentId: string;
+  kind: "purchase" | "renewal" | "plan_change";
+  amount: number;
+  status: string;
+  paymentMethod: string | null;
+  planId: string | null;
+  promoCode: string | null;
+  paidAt: string | null;
+  reference: string | null;
+};

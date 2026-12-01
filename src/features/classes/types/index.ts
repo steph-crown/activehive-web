@@ -148,10 +148,13 @@ export type ClassTemplate = {
   description?: string;
   capacity: number;
   schedules?: ClassSchedule[];
-  category: string;
-  difficulty: string;
-  duration: number;
-  equipment: string[];
+  /** The API keeps these under `metadata`. */
+  metadata?: {
+    category?: string;
+    difficulty?: string;
+    duration?: number;
+    equipment?: string[];
+  } | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -202,7 +205,8 @@ export type UseTemplatePayload = {
   templateClassId: string;
   locationId: string;
   trainerId?: string;
-  schedules: ClassScheduleInput[];
+  /** Left out, the API uses the template's sessions that are still to come. */
+  schedules?: ClassScheduleInput[];
 };
 
 export type AssignTrainerPayload = {
@@ -226,6 +230,21 @@ export type AddClassAttendancePayload = {
   notes?: string;
   /** Optional photo or scan of the sign-in sheet. */
   attendanceProof?: File;
+  /** After the session has ended, mark every booked member not listed as no-show. */
+  markRemainingAsNoShow?: boolean;
+};
+
+/** PATCH `/api/gym-owner/class-attendance/{scheduleId}/attendance/{bookingId}` */
+export type CorrectAttendancePayload = {
+  status: "completed" | "no_show" | "booked";
+  note?: string;
+};
+
+/** POST `/api/class-booking/owner/book` */
+export type OwnerBookMemberPayload = {
+  classScheduleId: string;
+  memberId: string;
+  notes?: string;
 };
 
 /** GET `/api/class-booking/owner/schedule/{classScheduleId}` */
@@ -304,4 +323,15 @@ export type ClassAttendancePaginated = {
   rows: ClassAttendanceTableRow[];
   total: number;
   totalPages: number;
+};
+
+/** POST /api/class-booking/owner/restart: one more session of an existing class. */
+export type RestartClassPayload = {
+  classId: string;
+  date: string;
+  /** HH:mm, 24-hour. */
+  startTime: string;
+  endTime: string;
+  capacity?: number;
+  notes?: string;
 };

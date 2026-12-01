@@ -1,26 +1,17 @@
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
-// import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { IconPlus } from "@tabler/icons-react";
 import * as React from "react";
 import { ClassesTab } from "./classes-tab";
-// import { ClassTemplatesTab } from "./class-templates-tab";
+import { ClassTemplatesTab } from "./class-templates-tab";
 
 export function ClassesPage() {
-  // const [activeTab, setActiveTab] = React.useState<"classes" | "templates">(
-  //   "classes",
-  // );
-  const [isCreateClassModalOpen, setIsCreateClassModalOpen] = React.useState(false);
-  // const [isCreateTemplateModalOpen, setIsCreateTemplateModalOpen] =
-  //   React.useState(false);
-
-  // const handleCreateClick = () => {
-  //   if (activeTab === "templates") {
-  //     setIsCreateTemplateModalOpen(true);
-  //     return;
-  //   }
-  //   setIsCreateClassModalOpen(true);
-  // };
+  const [activeTab, setActiveTab] = React.useState<"classes" | "templates">(
+    "classes",
+  );
+  const [isCreateClassModalOpen, setIsCreateClassModalOpen] =
+    React.useState(false);
 
   return (
     <DashboardLayout>
@@ -39,14 +30,11 @@ export function ClassesPage() {
         </div>
 
         <div className="px-4 lg:px-6">
-          <ClassesTab
-            isCreateModalOpen={isCreateClassModalOpen}
-            onCreateModalOpenChange={setIsCreateClassModalOpen}
-          />
-          {/*
           <Tabs
             value={activeTab}
-            onValueChange={(value) => setActiveTab(value as "classes" | "templates")}
+            onValueChange={(value) =>
+              setActiveTab(value as "classes" | "templates")
+            }
             className="w-full"
           >
             <TabsList>
@@ -60,13 +48,9 @@ export function ClassesPage() {
               />
             </TabsContent>
             <TabsContent value="templates" className="mt-6">
-              <ClassTemplatesTab
-                isCreateModalOpen={isCreateTemplateModalOpen}
-                onCreateModalOpenChange={setIsCreateTemplateModalOpen}
-              />
+              <ClassTemplatesTab />
             </TabsContent>
           </Tabs>
-          */}
         </div>
       </div>
     </DashboardLayout>

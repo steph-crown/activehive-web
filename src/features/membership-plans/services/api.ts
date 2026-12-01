@@ -7,6 +7,8 @@ import type {
   DuplicateMembershipPlanPayload,
   AddPromoCodePayload,
   TogglePromoCodePayload,
+  UpdatePromoCodePayload,
+  PromoRedemptionsPage,
   PromoValidationResult,
 } from "../types";
 
@@ -48,6 +50,23 @@ export const membershipPlansApi = {
     apiClient.post<MembershipPlanWithPromoCodes>(
       `${membershipPlansPath}/${id}/promo-codes`,
       payload
+    ),
+  updatePromoCode: (
+    id: string,
+    code: string,
+    payload: UpdatePromoCodePayload
+  ): Promise<MembershipPlanWithPromoCodes> =>
+    apiClient.patch<MembershipPlanWithPromoCodes>(
+      `${membershipPlansPath}/${id}/promo-codes/${promoCodePath(code)}`,
+      payload
+    ),
+  getPromoRedemptions: (
+    id: string,
+    params: { code?: string; page: number; limit: number }
+  ): Promise<PromoRedemptionsPage> =>
+    apiClient.get<PromoRedemptionsPage>(
+      `${membershipPlansPath}/${id}/promo-codes/redemptions`,
+      { params }
     ),
   removePromoCode: (
     id: string,

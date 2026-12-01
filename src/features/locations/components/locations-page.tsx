@@ -1,3 +1,4 @@
+import { displayPostalCode } from "../lib/postal-code";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,7 +15,17 @@ import { useNavigate } from "react-router-dom";
 import { formatNgn } from "@/lib/format-ngn";
 import * as React from "react";
 import type { OperatingHoursLocationState } from "../constants/operating-hours-nav";
-import { useLocationsQuery } from "../services";
+import {
+  useLocationsQuery,
+  useDeleteLocationMutation,
+  useSetLocationActiveMutation,
+} from "../services";
+import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
+import { useAccess } from "@/features/access/hooks/use-access";
+import { PERMISSIONS } from "@/features/access/lib/permissions";
+import { useToast } from "@/hooks/use-toast";
+import { getApiErrorMessage } from "@/lib/get-api-error-message";
+import { EditLocationModal } from "./edit-location-modal";
 import type { GymLocation } from "../types";
 import { UpdateCoverImageModal } from "./update-cover-image-modal";
 import { QueryError } from "@/components/molecules/query-error";
@@ -30,6 +41,42 @@ export function LocationsPage() {
   const [selectedLocationId, setSelectedLocationId] = React.useState<
     string | null
   >(null);
+  const { can } = useAccess();
+  const canUpdate = can(PERMISSIONS.locationsUpdate);
+  const { showSuccess, showError } = useToast();
+  const setActive = useSetLocationActiveMutation();
+  const deleteLocation = useDeleteLocationMutation();
+  const [editTarget, setEditTarget] = React.useState<GymLocation | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<GymLocation | null>(null);
+
+  const handleSetActive = async (location: GymLocation, active: boolean) => {
+    try {
+      await setActive.mutateAsync({ id: location.id, active });
+      showSuccess(
+        active ? "Location activated" : "Location deactivated",
+        `${location.locationName} is now ${active ? "active" : "inactive"}.`,
+      );
+    } catch (err) {
+      showError(
+        active ? "Couldn't activate location" : "Couldn't deactivate location",
+        getApiErrorMessage(err, "Please try again."),
+      );
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteLocation.mutateAsync(deleteTarget.id);
+      showSuccess("Location deleted", `${deleteTarget.locationName} was removed.`);
+    } catch (err) {
+      // 409: the location has history; the API says to deactivate it instead.
+      showError("Couldn't delete location", getApiErrorMessage(err, "Please try again."));
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
+
   const {
     data: locations,
     isLoading,
@@ -146,7 +193,7 @@ export function LocationsPage() {
                           </p>
                           <p className="text-muted-foreground text-xs">
                             {location.address.city}, {location.address.state}{" "}
-                            {location.address.zipCode}
+                            {displayPostalCode(location.address.zipCode)}
                           </p>
                         </div>
                         <DropdownMenu>
@@ -187,6 +234,42 @@ export function LocationsPage() {
                             >
                               Update cover image
                             </DropdownMenuItem>
+                            {canUpdate ? (
+                              <>
+                                <DropdownMenuItem
+                                  onClick={() => setEditTarget(location)}
+                                >
+                                  Edit location
+                                </DropdownMenuItem>
+                                {location.isActive ? (
+                                  !location.isHeadquarters ? (
+                                    <DropdownMenuItem
+                                      disabled={setActive.isPending}
+                                      onClick={() =>
+                                        void handleSetActive(location, false)
+                                      }
+                                    >
+                                      Deactivate
+                                    </DropdownMenuItem>
+                                  ) : null
+                                ) : (
+                                  <DropdownMenuItem
+                                    disabled={setActive.isPending}
+                                    onClick={() =>
+                                      void handleSetActive(location, true)
+                                    }
+                                  >
+                                    Activate
+                                  </DropdownMenuItem>
+                                )}
+                                <DropdownMenuItem
+                                  className="text-red-600 focus:text-red-600"
+                                  onClick={() => setDeleteTarget(location)}
+                                >
+                                  Delete
+                                </DropdownMenuItem>
+                              </>
+                            ) : null}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -223,6 +306,22 @@ export function LocationsPage() {
                             {formatNgn(location.metrics.monthlyRevenue)}
                           </p>
                         </div>
+                        <div>
+                          <p className="text-muted-foreground text-xs">
+                            Trainers
+                          </p>
+                          <p className="font-bebas text-2xl leading-none">
+                            {location.metrics.activeTrainers}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-muted-foreground text-xs">
+                            Check-ins today
+                          </p>
+                          <p className="font-bebas text-2xl leading-none">
+                            {location.metrics.todaysCheckIns}
+                          </p>
+                        </div>
                       </div>
                     </div>
                   </Card>
@@ -233,11 +332,31 @@ export function LocationsPage() {
         </div>
       </div>
 
+      <EditLocationModal
+        open={Boolean(editTarget)}
+        onOpenChange={(open) => !open && setEditTarget(null)}
+        location={editTarget}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete location?"
+        description={`${deleteTarget?.locationName ?? "This location"} will be removed. Locations with members, payments, check-ins, classes, staff or trainers can't be deleted; deactivate them instead.`}
+        confirmLabel="Delete"
+        destructive
+        loading={deleteLocation.isPending}
+        onConfirm={() => void handleDelete()}
+        onClose={() => setDeleteTarget(null)}
+      />
+
       {selectedLocationId && (
         <UpdateCoverImageModal
           open={isCoverModalOpen}
           onOpenChange={setIsCoverModalOpen}
           locationId={selectedLocationId}
+          hasCoverImage={Boolean(
+            locations?.find((l) => l.id === selectedLocationId)?.coverImage,
+          )}
           onSuccess={handleCoverSuccess}
         />
       )}

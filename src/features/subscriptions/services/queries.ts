@@ -123,3 +123,10 @@ export const useChangeSubscriptionPlanMutation = () => {
     },
   });
 };
+
+export const useRenewalHistoryQuery = (id: string) =>
+  useQuery({
+    queryKey: [...subscriptionsQueryKeys.detail(id), "renewal-history"] as const,
+    queryFn: () => subscriptionsApi.getRenewalHistory(id),
+    enabled: Boolean(id),
+  });

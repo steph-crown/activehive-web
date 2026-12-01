@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { IconAlertTriangle, IconBolt, IconQrcode } from "@tabler/icons-react";
+import { IconAlertTriangle, IconBolt, IconDownload, IconQrcode } from "@tabler/icons-react";
 import { Clock3, TriangleAlert, TrendingUp, UsersRound } from "lucide-react";
 
 import { DataTable } from "@/components/molecules/data-table";
@@ -16,6 +16,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAccess } from "@/features/access/hooks/use-access";
+import { PERMISSIONS } from "@/features/access/lib/permissions";
+import { useToast } from "@/hooks/use-toast";
+import { downloadBlobFile, getBlobErrorMessage } from "@/lib/download-blob-file";
+import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
 import { SummaryMetricCard } from "@/features/dashboard/components/summary-metric-card";
 import { useLocationsQuery } from "@/features/locations/services";
@@ -24,7 +28,12 @@ import { useEffectiveLocationFilter } from "@/hooks/use-selected-location";
 import { formatDisplayDate, formatDisplayTime } from "@/lib/display-datetime";
 import { gymDayRange } from "@/lib/gym-time";
 import { busiestDay, formatPeakHour } from "../lib/stats";
-import { useCheckInsQuery, useCheckInsStatsQuery } from "../services";
+import {
+  checkInsApi,
+  useCheckInsQuery,
+  useCheckInsStatsQuery,
+  useCheckOutMutation,
+} from "../services";
 import type { CheckInListItem } from "../types";
 import { GenerateQrDialog } from "./generate-qr-dialog";
 import { QuickCheckInDialog } from "./quick-check-in-dialog";
@@ -38,7 +47,10 @@ function memberDisplayName(member: CheckInListItem["member"]) {
   return name || member.email;
 }
 
-const columns: ColumnDef<CheckInListItem>[] = [
+const buildColumns = (
+  onCheckOut: ((id: string) => void) | null,
+  checkingOutId: string | null,
+): ColumnDef<CheckInListItem>[] => [
   {
     id: "member",
     accessorFn: (row) => memberDisplayName(row.member),
@@ -113,10 +125,57 @@ const columns: ColumnDef<CheckInListItem>[] = [
     header: "Location",
     cell: ({ row }) => row.original.location?.name ?? "—",
   },
+  ...(onCheckOut
+    ? [
+        {
+          id: "actions",
+          header: "",
+          cell: ({ row }) =>
+            row.original.status === "checked_in" ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                loading={checkingOutId === row.original.id}
+                disabled={checkingOutId !== null}
+                onClick={() => onCheckOut(row.original.id)}
+              >
+                Check out
+              </Button>
+            ) : null,
+        } satisfies ColumnDef<CheckInListItem>,
+      ]
+    : []),
 ];
 
 export function CheckInPage() {
-  const { isOwner } = useAccess();
+  const { isOwner, can } = useAccess();
+  const { showSuccess, showError } = useToast();
+  const checkOut = useCheckOutMutation();
+  const canCheckOut = can(PERMISSIONS.checkInsCreate);
+  const [isExporting, setIsExporting] = useState(false);
+  const checkingOutId = checkOut.isPending ? (checkOut.variables ?? null) : null;
+  const columns = useMemo(
+    () =>
+      buildColumns(
+        canCheckOut
+          ? (id) =>
+              checkOut.mutate(id, {
+                onSuccess: () =>
+                  showSuccess("Checked out", "The member was checked out."),
+                // 400 when it was already checked out.
+                onError: (error) =>
+                  showError(
+                    "Couldn't check out",
+                    getApiErrorMessage(error, "Please try again."),
+                  ),
+              })
+          : null,
+        checkingOutId,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canCheckOut, checkingOutId],
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [localLocationFilter, setLocationFilter] = useState("all");
   const locationFilter = useEffectiveLocationFilter(localLocationFilter);
@@ -166,6 +225,30 @@ export function CheckInPage() {
     { refetchInterval: REFRESH_MS },
   );
 
+  const exportCsv = async () => {
+    setIsExporting(true);
+    try {
+      const blob = await checkInsApi.exportCsv({
+        locationId,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        skipStatusFilter: statusFilter === "all",
+        dateFrom: dateFrom ? gymDayRange(dateFrom).from : undefined,
+        dateTo: dateTo ? gymDayRange(dateTo).to : undefined,
+        search: search || undefined,
+        sortBy: "checkInTime",
+        sortOrder,
+      });
+      downloadBlobFile(blob, "check-ins.csv");
+    } catch (error) {
+      showError(
+        "Couldn't export check-ins",
+        await getBlobErrorMessage(error, "Please try again."),
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const statValue = (value: string | number | undefined) =>
     stats.data && value !== undefined ? String(value) : "—";
   const busiest = busiestDay(stats.data?.weeklyAttendance);
@@ -194,6 +277,17 @@ export function CheckInPage() {
           <SelectItem value="ASC">Oldest check-ins first</SelectItem>
         </SelectContent>
       </Select>
+      <Button
+        type="button"
+        variant="outline"
+        className="h-10"
+        loading={isExporting}
+        disabled={isRangeInvalid}
+        onClick={() => void exportCsv()}
+      >
+        <IconDownload className="h-4 w-4" />
+        Export CSV
+      </Button>
     </div>
   );
 

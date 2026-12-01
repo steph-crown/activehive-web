@@ -15,6 +15,7 @@ import type {
   DuplicateMembershipPlanPayload,
   AddPromoCodePayload,
   TogglePromoCodePayload,
+  UpdatePromoCodePayload,
   PromoCode,
 } from "../types";
 
@@ -178,6 +179,47 @@ export const useDuplicateMembershipPlanMutation = () => {
     },
   });
 };
+
+export const useUpdatePromoCodeMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      code,
+      payload,
+    }: {
+      id: string;
+      code: string;
+      payload: UpdatePromoCodePayload;
+    }) => membershipPlansApi.updatePromoCode(id, code, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: membershipPlansQueryKeys.all });
+    },
+  });
+};
+
+export const usePromoRedemptionsQuery = (
+  planId: string | null,
+  code: string,
+  page: number,
+) =>
+  useQuery({
+    queryKey: [
+      ...membershipPlansQueryKeys.all,
+      "redemptions",
+      planId,
+      code,
+      page,
+    ] as const,
+    queryFn: () =>
+      membershipPlansApi.getPromoRedemptions(planId as string, {
+        code,
+        page,
+        limit: 20,
+      }),
+    enabled: Boolean(planId),
+  });
 
 export const useAddPromoCodeMutation = () => {
   const queryClient = useQueryClient();

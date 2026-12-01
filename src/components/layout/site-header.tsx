@@ -31,6 +31,8 @@ const PAGE_TITLES: Array<[RegExp, string]> = [
   [/^\/dashboard\/staff$/, "Staff"],
   [/^\/dashboard\/staff\/roles$/, "Roles"],
   [/^\/dashboard\/payments\/transactions$/, "Transactions"],
+  [/^\/dashboard\/payments\/invoices$/, "Invoices"],
+  [/^\/dashboard\/payments\/refunds$/, "Refunds"],
   [/^\/dashboard\/marketing\/promo-codes$/, "Promo Codes"],
   [/^\/dashboard\/marketing\/email-campaigns$/, "Email Campaigns"],
 ];

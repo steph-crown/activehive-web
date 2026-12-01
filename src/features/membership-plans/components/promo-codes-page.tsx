@@ -22,12 +22,16 @@ import {
   usePromoCodesCatalogQuery,
   type PromoCodeCatalogRow,
 } from "../services";
-import type { MembershipPlanWithPromoCodes } from "../types";
+import type { MembershipPlanWithPromoCodes, PromoCode } from "../types";
 import {
   AddPromoCodeModal,
   RemovePromoCodeModal,
   TogglePromoCodeModal,
 } from "./membership-plan-action-modals";
+import {
+  EditPromoCodeModal,
+  PromoRedemptionsModal,
+} from "./promo-code-extra-modals";
 
 export function PromoCodesPage() {
   const [addOpen, setAddOpen] = useState(false);
@@ -37,6 +41,14 @@ export function PromoCodesPage() {
     currentStatus: boolean;
   } | null>(null);
   const [removeCtx, setRemoveCtx] = useState<{
+    plan: MembershipPlanWithPromoCodes;
+    code: string;
+  } | null>(null);
+  const [editCtx, setEditCtx] = useState<{
+    plan: MembershipPlanWithPromoCodes;
+    promo: PromoCode;
+  } | null>(null);
+  const [redemptionsCtx, setRedemptionsCtx] = useState<{
     plan: MembershipPlanWithPromoCodes;
     code: string;
   } | null>(null);
@@ -113,6 +125,14 @@ export function PromoCodesPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onClick={() => setEditCtx({ plan, promo })}>
+                  Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => setRedemptionsCtx({ plan, code: promo.code })}
+                >
+                  Redemption history
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() =>
                     setToggleCtx({
@@ -219,6 +239,17 @@ export function PromoCodesPage() {
         promoCode={toggleCtx?.code ?? ""}
         currentStatus={toggleCtx?.currentStatus ?? false}
         onSuccess={() => setToggleCtx(null)}
+      />
+      <EditPromoCodeModal
+        open={editCtx !== null}
+        plan={editCtx?.plan ?? null}
+        promo={editCtx?.promo ?? null}
+        onClose={() => setEditCtx(null)}
+      />
+      <PromoRedemptionsModal
+        plan={redemptionsCtx?.plan ?? null}
+        code={redemptionsCtx?.code ?? ""}
+        onClose={() => setRedemptionsCtx(null)}
       />
       <RemovePromoCodeModal
         open={removeCtx !== null}

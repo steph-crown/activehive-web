@@ -10,7 +10,6 @@ import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -37,19 +36,29 @@ import { DashboardLayout } from "@/features/dashboard/components/dashboard-layou
 import { useToast } from "@/hooks/use-toast";
 import { formatDisplayDate } from "@/lib/display-datetime";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
+import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
 import {
   useCampaignsQuery,
+  useCancelCampaignMutation,
   useCreateCampaignMutation,
+  useDeleteCampaignMutation,
   useSendCampaignMutation,
+  useSendTestCampaignMutation,
+  useUpdateCampaignMutation,
   type Campaign,
   type RecipientType,
 } from "../services/campaigns";
+import {
+  CampaignPreviewDialog,
+  CampaignRecipientsDialog,
+} from "./campaign-inspect-dialogs";
 
 const AUDIENCES: Record<RecipientType, string> = {
   all_members: "All members",
   active_members: "Active members",
   inactive_members: "Inactive members",
   new_members: "New members",
+  expiring_soon: "Memberships expiring soon",
 };
 
 const schema = yup.object({
@@ -60,6 +69,14 @@ const schema = yup.object({
     .oneOf(Object.keys(AUDIENCES) as RecipientType[])
     .required("Choose who receives it"),
   content: yup.string().trim().required("Write the message"),
+  expiringWithinDays: yup
+    .number()
+    .transform((value: number, original: unknown) => (original === "" ? NaN : value))
+    .typeError("Enter a number of days")
+    .integer("Use whole days")
+    .min(1, "At least 1 day")
+    .max(365, "At most 365 days")
+    .defined(),
 });
 
 type Values = yup.InferType<typeof schema>;
@@ -69,7 +86,21 @@ const empty: Values = {
   subject: "",
   recipientType: "all_members",
   content: "",
+  expiringWithinDays: 7,
 };
+
+/** Best-effort reverse of `toHtml` so a saved campaign can be edited as plain text. */
+const fromHtml = (html: string) =>
+  html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>\s*<p>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .trim();
+
+const EDITABLE = ["draft", "scheduled", "paused"];
 
 /** The API expects HTML, so escape the typed text and keep its line breaks. */
 const toHtml = (text: string) =>
@@ -85,25 +116,39 @@ const toHtml = (text: string) =>
     )
     .join("");
 
-function CampaignCard({ campaign }: { campaign: Campaign }) {
+function CampaignCard({
+  campaign,
+  onEdit,
+}: {
+  campaign: Campaign;
+  onEdit: (campaign: Campaign) => void;
+}) {
   const { showSuccess, showError } = useToast();
   const send = useSendCampaignMutation();
-  const [confirming, setConfirming] = useState(false);
+  const cancel = useCancelCampaignMutation();
+  const remove = useDeleteCampaignMutation();
+  const test = useSendTestCampaignMutation();
+  const [confirming, setConfirming] = useState<"send" | "cancel" | "delete" | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [viewingRecipients, setViewingRecipients] = useState(false);
+  const editable = EDITABLE.includes(campaign.status);
   const canSend = campaign.status === "draft" || campaign.status === "scheduled";
   const sent = campaign.status === "sent";
+  const isSending = campaign.status === "sending";
   const openRate =
     sent && campaign.sentCount > 0
       ? `${Math.round((campaign.openedCount / campaign.sentCount) * 100)}%`
       : "—";
   const date = campaign.sentAt ?? campaign.scheduledAt ?? campaign.createdAt;
+  const audience = AUDIENCES[campaign.recipientType] ?? campaign.recipientType;
 
-  const submit = async () => {
+  const run = async (action: () => Promise<unknown>, success: [string, string], failure: string) => {
     try {
-      await send.mutateAsync(campaign.id);
-      showSuccess("Campaign sending", "Your emails are on their way.");
-      setConfirming(false);
+      await action();
+      showSuccess(success[0], success[1]);
+      setConfirming(null);
     } catch (error) {
-      showError("Could not send", getApiErrorMessage(error, "Please try again."));
+      showError(failure, getApiErrorMessage(error, "Please try again."));
     }
   };
 
@@ -117,8 +162,7 @@ function CampaignCard({ campaign }: { campaign: Campaign }) {
           <div>
             <p className="text-sm font-semibold">{campaign.name}</p>
             <p className="text-muted-foreground text-xs">
-              {date ? formatDisplayDate(date) : "—"} ·{" "}
-              {AUDIENCES[campaign.recipientType] ?? campaign.recipientType}
+              {date ? formatDisplayDate(date) : "—"} · {audience}
             </p>
           </div>
         </div>
@@ -129,51 +173,123 @@ function CampaignCard({ campaign }: { campaign: Campaign }) {
       <div className="bg-muted/40 grid grid-cols-2 gap-4 rounded-md p-3 text-sm">
         <div>
           <p className="text-muted-foreground text-xs">Recipients</p>
-          <p className="font-bebas text-2xl leading-none">
-            {campaign.totalRecipients}
-          </p>
+          <p className="font-bebas text-2xl leading-none">{campaign.totalRecipients}</p>
         </div>
         <div>
           <p className="text-muted-foreground text-xs">Open rate</p>
           <p className="font-bebas text-2xl leading-none">{openRate}</p>
         </div>
       </div>
+      {isSending && (
+        <p className="text-muted-foreground text-xs">
+          Emails are going out in the background. Refresh in a moment for the final counts.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => setPreviewing(true)}>
+          Preview
+        </Button>
+        {editable && (
+          <Button size="sm" variant="outline" onClick={() => onEdit(campaign)}>
+            Edit
+          </Button>
+        )}
+        {editable && (
+          <Button
+            size="sm"
+            variant="outline"
+            loading={test.isPending}
+            onClick={() =>
+              test.mutate(campaign.id, {
+                onSuccess: (response) => showSuccess("Test email sent", response.message),
+                onError: (error) =>
+                  showError("Couldn't send the test", getApiErrorMessage(error, "Please try again.")),
+              })
+            }
+          >
+            Send test
+          </Button>
+        )}
+        {(sent || isSending || campaign.status === "failed") && (
+          <Button size="sm" variant="outline" onClick={() => setViewingRecipients(true)}>
+            Recipients
+          </Button>
+        )}
+        {editable && (
+          <Button size="sm" variant="outline" onClick={() => setConfirming("cancel")}>
+            Cancel campaign
+          </Button>
+        )}
+        {!isSending && (
+          <Button size="sm" variant="outline" onClick={() => setConfirming("delete")}>
+            Delete
+          </Button>
+        )}
+      </div>
       {canSend ? (
-        <Button
-          variant="outline"
-          className="w-full"
-          onClick={() => setConfirming(true)}
-        >
+        <Button className="w-full" onClick={() => setConfirming("send")}>
           Send now
         </Button>
       ) : null}
 
-      <Dialog
-        open={confirming}
-        onOpenChange={(open) => !send.isPending && setConfirming(open)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Send "{campaign.name}"?</DialogTitle>
-            <DialogDescription>
-              It goes to {AUDIENCES[campaign.recipientType]?.toLowerCase()}{" "}
-              straight away and can't be recalled.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={send.isPending}
-              onClick={() => setConfirming(false)}
-            >
-              Cancel
-            </Button>
-            <Button loading={send.isPending} onClick={() => void submit()}>
-              Send now
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirming === "send"}
+        title={`Send "${campaign.name}"?`}
+        description={`It goes to ${audience.toLowerCase()} straight away and can't be recalled.`}
+        confirmLabel="Send now"
+        loading={send.isPending}
+        onClose={() => setConfirming(null)}
+        onConfirm={() =>
+          void run(
+            () => send.mutateAsync(campaign.id),
+            ["Campaign sending", "Your emails are going out in the background."],
+            "Could not send",
+          )
+        }
+      />
+      <ConfirmDialog
+        open={confirming === "cancel"}
+        title={`Cancel "${campaign.name}"?`}
+        description="It will not be sent. You can't undo this."
+        confirmLabel="Cancel campaign"
+        cancelLabel="Keep it"
+        destructive
+        loading={cancel.isPending}
+        onClose={() => setConfirming(null)}
+        onConfirm={() =>
+          void run(
+            () => cancel.mutateAsync(campaign.id),
+            ["Campaign cancelled", "It will not be sent."],
+            "Could not cancel",
+          )
+        }
+      />
+      <ConfirmDialog
+        open={confirming === "delete"}
+        title={`Delete "${campaign.name}"?`}
+        description="The campaign and its delivery history are removed."
+        confirmLabel="Delete"
+        destructive
+        loading={remove.isPending}
+        onClose={() => setConfirming(null)}
+        onConfirm={() =>
+          void run(
+            () => remove.mutateAsync(campaign.id),
+            ["Campaign deleted", "It has been removed."],
+            "Could not delete",
+          )
+        }
+      />
+      <CampaignPreviewDialog
+        campaignId={previewing ? campaign.id : null}
+        campaignName={campaign.name}
+        onClose={() => setPreviewing(false)}
+      />
+      <CampaignRecipientsDialog
+        campaignId={viewingRecipients ? campaign.id : null}
+        campaignName={campaign.name}
+        onClose={() => setViewingRecipients(false)}
+      />
     </Card>
   );
 }
@@ -181,30 +297,71 @@ function CampaignCard({ campaign }: { campaign: Campaign }) {
 export function EmailCampaignsPage() {
   const { showSuccess, showError } = useToast();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Campaign | null>(null);
   const { data, isLoading, error, refetch } = useCampaignsQuery();
   const create = useCreateCampaignMutation();
+  const update = useUpdateCampaignMutation();
   const form = useForm<Values>({
     resolver: yupResolver(schema),
     defaultValues: empty,
   });
 
   useEffect(() => {
-    if (open) form.reset(empty);
-  }, [open, form]);
+    if (!open) return;
+    form.reset(
+      editing
+        ? {
+            name: editing.name,
+            subject: editing.subject,
+            recipientType: editing.recipientType,
+            content: fromHtml(editing.content ?? ""),
+            expiringWithinDays: editing.recipientFilters?.expiringWithinDays ?? 7,
+          }
+        : empty,
+    );
+  }, [open, editing, form]);
+
+  const recipientType = form.watch("recipientType");
+
+  const closeForm = () => {
+    setOpen(false);
+    setEditing(null);
+  };
 
   const onSubmit = async (values: Values) => {
+    const recipientFilters =
+      values.recipientType === "expiring_soon"
+        ? { expiringWithinDays: values.expiringWithinDays }
+        : undefined;
     try {
-      await create.mutateAsync({
-        name: values.name,
-        subject: values.subject,
-        recipientType: values.recipientType,
-        content: toHtml(values.content),
-      });
-      showSuccess(
-        "Draft saved",
-        "Send it from the campaign card when you're ready.",
-      );
-      setOpen(false);
+      if (editing) {
+        const textChanged = values.content !== fromHtml(editing.content ?? "");
+        await update.mutateAsync({
+          id: editing.id,
+          payload: {
+            name: values.name,
+            subject: values.subject,
+            recipientType: values.recipientType,
+            recipientFilters,
+            // Untouched text keeps the original HTML, formatting included.
+            ...(textChanged ? { content: toHtml(values.content) } : {}),
+          },
+        });
+        showSuccess("Campaign updated", "Your changes are saved.");
+      } else {
+        await create.mutateAsync({
+          name: values.name,
+          subject: values.subject,
+          recipientType: values.recipientType,
+          recipientFilters,
+          content: toHtml(values.content),
+        });
+        showSuccess(
+          "Draft saved",
+          "Send it from the campaign card when you're ready.",
+        );
+      }
+      closeForm();
     } catch (err) {
       showError("Could not save", getApiErrorMessage(err, "Please try again."));
     }
@@ -246,17 +403,24 @@ export function EmailCampaignsPage() {
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               {campaigns.map((campaign) => (
-                <CampaignCard key={campaign.id} campaign={campaign} />
+                <CampaignCard
+                  key={campaign.id}
+                  campaign={campaign}
+                  onEdit={(item) => {
+                    setEditing(item);
+                    setOpen(true);
+                  }}
+                />
               ))}
             </div>
           )}
         </div>
       </div>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={(next) => !next && closeForm()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>New email campaign</DialogTitle>
+            <DialogTitle>{editing ? "Edit email campaign" : "New email campaign"}</DialogTitle>
           </DialogHeader>
           <Form {...form}>
             <form
@@ -314,6 +478,21 @@ export function EmailCampaignsPage() {
                   </FormItem>
                 )}
               />
+              {recipientType === "expiring_soon" && (
+                <FormField
+                  control={form.control}
+                  name="expiringWithinDays"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Expiring within (days)</FormLabel>
+                      <FormControl>
+                        <Input type="number" min={1} max={365} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
               <FormField
                 control={form.control}
                 name="content"
@@ -335,12 +514,12 @@ export function EmailCampaignsPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setOpen(false)}
+                  onClick={closeForm}
                 >
                   Cancel
                 </Button>
-                <Button type="submit" loading={create.isPending}>
-                  Save Draft
+                <Button type="submit" loading={create.isPending || update.isPending}>
+                  {editing ? "Save Changes" : "Save Draft"}
                 </Button>
               </DialogFooter>
             </form>

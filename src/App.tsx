@@ -68,6 +68,12 @@ const Attendance = lazy(
 const Transactions = lazy(
   () => import("@/app/dashboard/payments/transactions/page"),
 );
+const Invoices = lazy(
+  () => import("@/app/dashboard/payments/invoices/page"),
+);
+const Refunds = lazy(
+  () => import("@/app/dashboard/payments/refunds/page"),
+);
 const PromoCodes = lazy(
   () => import("@/app/dashboard/marketing/promo-codes/page"),
 );
@@ -199,6 +205,14 @@ function AppRoutes() {
                 <Route
                   path="/dashboard/payments/transactions"
                   element={<Transactions />}
+                />
+                <Route
+                  path="/dashboard/payments/invoices"
+                  element={<Invoices />}
+                />
+                <Route
+                  path="/dashboard/payments/refunds"
+                  element={<Refunds />}
                 />
                 <Route
                   path="/dashboard/marketing/promo-codes"

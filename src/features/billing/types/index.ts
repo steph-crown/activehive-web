@@ -147,3 +147,10 @@ export interface ToggleAutoRenewResponse {
   success: boolean;
   message: string;
 }
+
+export interface ValidatePromoResponse {
+  valid: boolean;
+  discount: number;
+  discountType: "percentage" | "fixed";
+  message?: string;
+}

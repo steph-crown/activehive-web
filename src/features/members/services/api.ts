@@ -1,6 +1,11 @@
 import { apiClient } from "@/lib/api-client";
 import { normalizeGymMemberDetail } from "../lib/normalize-member-detail";
 import type {
+  AssignPlanPayload,
+  AssignPlanResponse,
+  MemberDocumentEntry,
+  RecordPaymentPayload,
+  RecordPaymentResponse,
   CreateMemberPayload,
   CreateMemberResponse,
   GymMemberDetail,
@@ -51,6 +56,45 @@ export const membersApi = {
   reactivateMember: (memberId: string): Promise<MemberSuspensionResponse> =>
     apiClient.post<MemberSuspensionResponse>(
       `${memberActionsPath}/${memberId}/reactivate`,
+    ),
+  exportMembers: (params?: { locationId?: string; search?: string }): Promise<Blob> =>
+    apiClient.getBlob("/api/gym-owner/members/export", {
+      params: {
+        ...(params?.locationId ? { locationId: params.locationId } : {}),
+        ...(params?.search?.trim() ? { search: params.search.trim() } : {}),
+      },
+    }),
+  listDocuments: (memberId: string): Promise<MemberDocumentEntry[]> =>
+    apiClient.get<MemberDocumentEntry[]>(`/api/gym-owner/members/${memberId}/documents`),
+  uploadDocument: (
+    memberId: string,
+    payload: { file: File; label: string },
+  ): Promise<MemberDocumentEntry> => {
+    const body = new FormData();
+    body.append("file", payload.file);
+    body.append("label", payload.label);
+    return apiClient.post<MemberDocumentEntry>(
+      `/api/gym-owner/members/${memberId}/documents`,
+      body,
+      { headers: { "Content-Type": "multipart/form-data" } },
+    );
+  },
+  deleteDocument: (memberId: string, documentId: string): Promise<{ message: string }> =>
+    apiClient.delete<{ message: string }>(
+      `/api/gym-owner/members/${memberId}/documents/${documentId}`,
+    ),
+  assignPlan: (memberId: string, payload: AssignPlanPayload): Promise<AssignPlanResponse> =>
+    apiClient.post<AssignPlanResponse>(
+      `/api/gym-owner/members/${memberId}/assign-plan`,
+      payload,
+    ),
+  recordPayment: (
+    subscriptionId: string,
+    payload: RecordPaymentPayload,
+  ): Promise<RecordPaymentResponse> =>
+    apiClient.post<RecordPaymentResponse>(
+      `/api/gym-owner/subscriptions/${subscriptionId}/record-payment`,
+      payload,
     ),
   resendInvitation: (memberId: string): Promise<ResendInvitationResponse> =>
     apiClient.post<ResendInvitationResponse>(

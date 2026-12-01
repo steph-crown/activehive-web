@@ -21,7 +21,10 @@ import { useToast } from "@/hooks/use-toast";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { useForm } from "react-hook-form";
 import * as yup from "yup";
-import { useUploadCoverImageMutation } from "../services";
+import {
+  useRemoveCoverImageMutation,
+  useUploadCoverImageMutation,
+} from "../services";
 
 const coverImageSchema = yup.object({
   image: yup
@@ -49,6 +52,8 @@ interface UpdateCoverImageModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   locationId: string;
+  /** Shows the remove button when the location has a cover. */
+  hasCoverImage?: boolean;
   onSuccess: () => void;
 }
 
@@ -56,11 +61,25 @@ export function UpdateCoverImageModal({
   open,
   onOpenChange,
   locationId,
+  hasCoverImage = false,
   onSuccess,
 }: UpdateCoverImageModalProps) {
   const { showSuccess, showError } = useToast();
   const { mutateAsync: uploadCoverImage, isPending } =
     useUploadCoverImageMutation(locationId);
+  const { mutateAsync: removeCoverImage, isPending: isRemoving } =
+    useRemoveCoverImageMutation(locationId);
+
+  const handleRemove = async () => {
+    try {
+      await removeCoverImage();
+      showSuccess("Success", "Cover image removed.");
+      form.reset();
+      onSuccess();
+    } catch (error) {
+      showError("Error", getApiErrorMessage(error, "Failed to remove cover image."));
+    }
+  };
 
   const form = useForm<CoverImageFormValues>({
     resolver: yupResolver(coverImageSchema),
@@ -123,6 +142,18 @@ export function UpdateCoverImageModal({
             />
 
             <DialogFooter>
+              {hasCoverImage ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="text-destructive sm:mr-auto"
+                  loading={isRemoving}
+                  disabled={isPending}
+                  onClick={() => void handleRemove()}
+                >
+                  Remove cover
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"

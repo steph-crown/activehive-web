@@ -22,7 +22,12 @@ export function useActiveTrainerSpecialtiesQuery() {
 export const trainersQueryKeys = {
   all: ["trainers"] as const,
   list: (params: TrainersListParams) =>
-    [...trainersQueryKeys.all, "list", params.locationId ?? "all"] as const,
+    [
+      ...trainersQueryKeys.all,
+      "list",
+      params.locationId ?? "all",
+      params.includeSuspended ?? false,
+    ] as const,
   assignments: (params: TrainerAssignmentsListParams) =>
     [
       ...trainersQueryKeys.all,

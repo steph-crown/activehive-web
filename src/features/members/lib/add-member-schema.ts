@@ -51,7 +51,7 @@ export const addMemberSchema = yup.object({
     .oneOf(["online", "offline"])
     .required(),
   paymentNotes: yup.string().defined(),
-  // Profile & Compliance. The API can't store any of these yet.
+  // Profile & Compliance.
   profileOption: yup
     .mixed<"fill" | "invite">()
     .oneOf(["fill", "invite"])

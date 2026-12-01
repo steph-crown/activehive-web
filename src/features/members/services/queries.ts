@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { membersApi } from "./api";
 import type {
+  AssignPlanPayload,
+  RecordPaymentPayload,
   CreateMemberPayload,
   GymMemberDetail,
   MemberSubscription,
@@ -82,5 +84,53 @@ export const useReactivateMemberMutation = () => {
     mutationFn: (memberId: string) => membersApi.reactivateMember(memberId),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: membersQueryKeys.all }),
+  });
+};
+
+export const useAssignPlanMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memberId, payload }: { memberId: string; payload: AssignPlanPayload }) =>
+      membersApi.assignPlan(memberId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: membersQueryKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
+    },
+  });
+};
+
+export const useRecordPaymentMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      subscriptionId,
+      payload,
+    }: {
+      subscriptionId: string;
+      payload: RecordPaymentPayload;
+    }) => membersApi.recordPayment(subscriptionId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: membersQueryKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
+      void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+    },
+  });
+};
+
+export const useUploadMemberDocumentMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memberId, file, label }: { memberId: string; file: File; label: string }) =>
+      membersApi.uploadDocument(memberId, { file, label }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: membersQueryKeys.all }),
+  });
+};
+
+export const useDeleteMemberDocumentMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memberId, documentId }: { memberId: string; documentId: string }) =>
+      membersApi.deleteDocument(memberId, documentId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: membersQueryKeys.all }),
   });
 };

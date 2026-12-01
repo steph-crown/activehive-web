@@ -21,7 +21,11 @@ import { DashboardLayout } from "@/features/dashboard/components/dashboard-layou
 import { IconDotsVertical } from "@tabler/icons-react";
 import { useNavigate, useParams } from "react-router-dom";
 import * as React from "react";
-import { useSubscriptionQuery, useSubscriptionsQuery } from "../services";
+import {
+  useRenewalHistoryQuery,
+  useSubscriptionQuery,
+  useSubscriptionsQuery,
+} from "../services";
 import { SUBSCRIPTION_STATUS } from "../types";
 import type { Subscription } from "../types";
 import { type ColumnDef } from "@tanstack/react-table";
@@ -52,6 +56,7 @@ export function SubscriptionDetailsPage() {
   } = useSubscriptionQuery(id || "");
   const [selectedSubscription, setSelectedSubscription] =
     React.useState<Subscription | null>(null);
+  const history = useRenewalHistoryQuery(id || "");
   const [isUpdateStatusOpen, setIsUpdateStatusOpen] = React.useState(false);
   const [isCancelOpen, setIsCancelOpen] = React.useState(false);
   const [isChangePlanOpen, setIsChangePlanOpen] = React.useState(false);
@@ -492,6 +497,56 @@ export function SubscriptionDetailsPage() {
                   {formatDisplayDateTime(subscription.updatedAt)}
                 </p>
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Renewal history</CardTitle>
+              <CardDescription>
+                Purchases, renewals and plan changes paid for this subscription.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {history.isError ? (
+                <QueryError
+                  title="We couldn't load the history"
+                  error={history.error}
+                  onRetry={() => void history.refetch()}
+                />
+              ) : history.isLoading ? (
+                <Skeleton className="h-16 w-full" />
+              ) : (history.data ?? []).length === 0 ? (
+                <p className="text-muted-foreground text-sm">No payments yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {(history.data ?? []).map((entry) => (
+                    <div
+                      key={entry.paymentId}
+                      className="flex items-start justify-between gap-3 border-b pb-2 text-sm"
+                    >
+                      <div>
+                        <p className="font-medium capitalize">
+                          {entry.kind.replace("_", " ")}
+                        </p>
+                        <p className="text-muted-foreground text-xs">
+                          {entry.paidAt ? formatDisplayDateTime(entry.paidAt) : "-"}
+                          {entry.promoCode ? ` - code ${entry.promoCode}` : ""}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-medium">
+                          {formatNgn(entry.amount, { decimals: true })}
+                        </p>
+                        <p className="text-muted-foreground text-xs capitalize">
+                          {entry.status}
+                          {entry.paymentMethod ? ` - ${entry.paymentMethod}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
 

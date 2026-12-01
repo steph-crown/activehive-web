@@ -5,11 +5,14 @@ import type {
   CreateClassPayload,
   UpdateClassPayload,
   CreateTemplatePayload,
+  RestartClassPayload,
   UseTemplatePayload,
   AssignTrainerPayload,
   ReuseClassPayload,
   ClassReport,
   AddClassAttendancePayload,
+  CorrectAttendancePayload,
+  OwnerBookMemberPayload,
   ClassAttendanceListQuery,
   ScheduleAttendanceQuery,
   ClassRecurrence,
@@ -79,6 +82,9 @@ export const classesApi = {
     ),
   getClassReport: (id: string): Promise<ClassReport> =>
     apiClient.get<ClassReport>(`${classesPath}/${id}/report`),
+  /** Adds one more session to an existing class. */
+  restartClass: (payload: RestartClassPayload): Promise<unknown> =>
+    apiClient.post<unknown>("/api/class-booking/owner/restart", payload),
   getTemplates: (): Promise<ClassTemplate[]> =>
     apiClient.get<ClassTemplate[]>(`${classesPath}/templates`),
   createTemplate: (payload: CreateTemplatePayload): Promise<ClassTemplate> =>
@@ -106,11 +112,32 @@ export const classAttendanceApi = {
     const form = new FormData();
     form.append("memberIds", JSON.stringify(payload.memberIds));
     if (payload.notes) form.append("notes", payload.notes);
+    if (payload.markRemainingAsNoShow) {
+      form.append("markRemainingAsNoShow", "true");
+    }
     form.append("attendanceProof", attendanceProof);
     return apiClient.post<unknown>(url, form, {
       headers: { "Content-Type": "multipart/form-data" },
     });
   },
+
+  /** Change a booking between attended, no-show and booked. */
+  correctAttendance: (
+    classScheduleId: string,
+    bookingId: string,
+    payload: CorrectAttendancePayload,
+  ): Promise<unknown> =>
+    apiClient.patch<unknown>(
+      `${classAttendancePath}/${classScheduleId}/attendance/${bookingId}`,
+      payload,
+    ),
+
+  /** Book a member into a session on their behalf. */
+  bookMember: (payload: OwnerBookMemberPayload): Promise<{ message?: string }> =>
+    apiClient.post<{ message?: string }>(
+      "/api/class-booking/owner/book",
+      payload,
+    ),
 
   /** Who is booked on a session. */
   getSessionRoster: (
@@ -138,6 +165,16 @@ export const classAttendanceApi = {
   exportSessionRoster: (classScheduleId: string): Promise<Blob> =>
     apiClient.getBlob(
       `/api/class-booking/owner/schedule/${classScheduleId}/export`,
+    ),
+
+  /** CSV of one session's attendance, with the screen's filters applied. */
+  exportAttendance: (
+    classScheduleId: string,
+    params: { status?: string; hasCheckedIn?: boolean } = {},
+  ): Promise<Blob> =>
+    apiClient.getBlob(
+      `${classAttendancePath}/${classScheduleId}/attendance/export`,
+      { params },
     ),
 
   /** Paginated attendance across classes (optional filters). */

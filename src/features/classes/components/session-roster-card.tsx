@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { IconDownload } from "@tabler/icons-react";
+import { IconDownload, IconUserPlus } from "@tabler/icons-react";
 
 import { QueryError } from "@/components/molecules/query-error";
 import { ReasonDialog } from "@/components/molecules/reason-dialog";
@@ -10,9 +10,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { downloadBlobFile } from "@/lib/download-blob-file";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
+import { useAccess } from "@/features/access/hooks/use-access";
+import { PERMISSIONS } from "@/features/access/lib/permissions";
+import { BookMemberDialog } from "./book-member-dialog";
 import {
   classAttendanceApi,
   useCancelBookingMutation,
+  useCorrectAttendanceMutation,
   usePromoteWaitlistMutation,
   useSessionRosterQuery,
 } from "../services";
@@ -28,7 +32,35 @@ function statusLabel(status: string): string {
 }
 
 /** Roster for one session: booked members, waitlist and seat counts. */
-export function SessionRosterCard({ sessionId }: { sessionId: string }) {
+export function SessionRosterCard({
+  sessionId,
+  locationId,
+}: {
+  sessionId: string;
+  locationId?: string;
+}) {
+  const { can } = useAccess();
+  const canManageAttendance = can(PERMISSIONS.classesAttendanceManage);
+  const canBook = can(PERMISSIONS.classesBookingsManage);
+  const [bookOpen, setBookOpen] = useState(false);
+  const correct = useCorrectAttendanceMutation();
+
+  const setBookingStatus = async (
+    booking: SessionRosterBooking,
+    status: "completed" | "no_show" | "booked",
+  ) => {
+    try {
+      await correct.mutateAsync({
+        classScheduleId: sessionId,
+        bookingId: booking.id,
+        payload: { status },
+      });
+      showSuccess("Attendance updated", `${memberLabel(booking.member)} is now ${statusLabel(status)}.`);
+    } catch (error) {
+      showError("Couldn't update attendance", getApiErrorMessage(error, "Please try again."));
+    }
+  };
+
   const roster = useSessionRosterQuery(sessionId);
   const { showError, showSuccess } = useToast();
   const [exporting, setExporting] = useState(false);
@@ -110,16 +142,29 @@ export function SessionRosterCard({ sessionId }: { sessionId: string }) {
               </p>
             ) : null}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={exporting}
-            onClick={() => void handleExport()}
-          >
-            <IconDownload className="size-4" />
-            {exporting ? "Exporting..." : "Export CSV"}
-          </Button>
+          <div className="flex items-center gap-2">
+            {canBook ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setBookOpen(true)}
+              >
+                <IconUserPlus className="size-4" />
+                Book member
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={exporting}
+              onClick={() => void handleExport()}
+            >
+              <IconDownload className="size-4" />
+              {exporting ? "Exporting..." : "Export CSV"}
+            </Button>
+          </div>
         </div>
 
         <section aria-label="Booked members" className="space-y-2">
@@ -138,11 +183,48 @@ export function SessionRosterCard({ sessionId }: { sessionId: string }) {
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <Badge
-                      variant={b.status === "cancelled" || b.status === "no_show" ? "destructive" : "secondary"}
+                      variant={b.status === "cancelled" || b.status === "no_show" ? "destructive" : b.status === "completed" ? "default" : "secondary"}
                       className="capitalize"
                     >
                       {statusLabel(b.status)}
                     </Badge>
+                    {canManageAttendance && b.status !== "cancelled" ? (
+                      <>
+                        {b.status !== "completed" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={correct.isPending}
+                            onClick={() => void setBookingStatus(b, "completed")}
+                          >
+                            Attended
+                          </Button>
+                        ) : null}
+                        {b.status !== "no_show" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={correct.isPending}
+                            onClick={() => void setBookingStatus(b, "no_show")}
+                          >
+                            No-show
+                          </Button>
+                        ) : null}
+                        {b.status !== "booked" ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={correct.isPending}
+                            onClick={() => void setBookingStatus(b, "booked")}
+                          >
+                            Reset
+                          </Button>
+                        ) : null}
+                      </>
+                    ) : null}
                     {b.status === "booked" ? (
                       <Button
                         type="button"
@@ -199,6 +281,12 @@ export function SessionRosterCard({ sessionId }: { sessionId: string }) {
           )}
         </section>
       </CardContent>
+      <BookMemberDialog
+        open={bookOpen}
+        sessionId={sessionId}
+        locationId={locationId}
+        onClose={() => setBookOpen(false)}
+      />
       <ReasonDialog
         open={cancelTarget !== null}
         title="Cancel this booking?"

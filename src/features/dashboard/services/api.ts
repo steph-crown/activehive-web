@@ -73,10 +73,15 @@ export const dashboardApi = {
     }),
 
   /** GET CSV — dashboard analytics summary. */
-  exportAnalyticsCsv: (
+  exportAnalyticsCsv: async (
     params: GymOwnerAnalyticsDashboardParams = {},
-  ): Promise<Blob> =>
-    apiClient.getBlob(exportAnalyticsCsvPath, {
+  ): Promise<Blob> => {
+    const blob = await apiClient.getBlob(exportAnalyticsCsvPath, {
       params: analyticsQueryParams(params),
-    }),
+    });
+    // The API writes money with a dollar sign; amounts are naira. The BOM
+    // keeps Excel from misreading the naira sign.
+    const csv = (await blob.text()).replace(/\$(?=\d)/g, "₦");
+    return new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+  },
 };

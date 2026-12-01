@@ -8,6 +8,10 @@ import {
 import type { ColumnDef } from "@tanstack/react-table";
 import { IconFilter } from "@tabler/icons-react";
 import { useSearchParams } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { downloadBlobFile, getBlobErrorMessage } from "@/lib/download-blob-file";
+import { classAttendanceApi } from "../services/api";
 
 import { DataTable } from "@/components/molecules/data-table";
 import { MemberSearchDropdown } from "@/components/molecules/member-search-dropdown";
@@ -168,6 +172,26 @@ export function AttendancePage({
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim());
 
   const [limit, setLimit] = useState(20);
+  const { showError } = useToast();
+  const [isExporting, setIsExporting] = useState(false);
+
+  const exportAttendance = async () => {
+    setIsExporting(true);
+    try {
+      const blob = await classAttendanceApi.exportAttendance(scheduleFilter, {
+        status: statusFilter === "all" ? undefined : statusFilter,
+        hasCheckedIn: checkedInOnly ? true : undefined,
+      });
+      downloadBlobFile(blob, `class-attendance-${scheduleFilter}.csv`);
+    } catch (error) {
+      showError(
+        "Export failed",
+        await getBlobErrorMessage(error, "Could not export attendance."),
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   useEffect(() => {
     if (isClassLocked) {
@@ -567,6 +591,14 @@ export function AttendancePage({
                   className="h-10 w-[240px] bg-card"
                 />
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                loading={isExporting}
+                onClick={() => void exportAttendance()}
+              >
+                Export CSV
+              </Button>
             </>
           ) : null}
         </div>
@@ -597,7 +629,7 @@ export function AttendancePage({
           />
         ) : null}
 
-        {scheduleView ? <SessionRosterCard sessionId={scheduleFilter} /> : null}
+        {scheduleView ? <SessionRosterCard sessionId={scheduleFilter} locationId={locationFilter === "all" ? undefined : locationFilter} /> : null}
 
         {isRangeInvalid && !scheduleView ? (
           <p role="alert" className="text-destructive text-sm">

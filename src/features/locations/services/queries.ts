@@ -7,6 +7,7 @@ import type {
   GymOwnerProfilePatchPayload,
   LocationDetailsResponse,
   CreateLocationPayload,
+  UpdateLocationPayload,
   Facility,
   LocationOperatingHoursDay,
   PutLocationOperatingHoursPayload,
@@ -193,6 +194,65 @@ export const useUploadCoverImageMutation = (locationId: string) => {
       queryClient.invalidateQueries({
         queryKey: locationsQueryKeys.list(),
       });
+    },
+  });
+};
+
+export const useRemoveCoverImageMutation = (locationId: string) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => locationsApi.removeCoverImage(locationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: locationsQueryKeys.detail(locationId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: locationsQueryKeys.list(),
+      });
+    },
+  });
+};
+
+export const useUpdateLocationMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: UpdateLocationPayload }) =>
+      locationsApi.updateLocation(id, payload),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: locationsQueryKeys.all }),
+  });
+};
+
+export const useSetLocationActiveMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      locationsApi.setLocationActive(id, active),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: locationsQueryKeys.all }),
+  });
+};
+
+export const useDeleteLocationMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => locationsApi.deleteLocation(id),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: locationsQueryKeys.all }),
+  });
+};
+
+export const useDeleteLocationImageByUrlMutation = (locationId: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (url: string) =>
+      locationsApi.deleteLocationImageByUrl(locationId, url),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: locationsQueryKeys.detail(locationId),
+      });
+      queryClient.invalidateQueries({ queryKey: locationsQueryKeys.list() });
     },
   });
 };

@@ -13,7 +13,7 @@ import type { OperatingHoursLocationState } from "../constants/operating-hours-n
 import {
   useLocationQuery,
   useFacilitiesQuery,
-  useDeleteLocationImageMutation,
+  useDeleteLocationImageByUrlMutation,
 } from "../services";
 import { UploadLocationImageModal } from "./upload-location-image-modal";
 import { UpdateCoverImageModal } from "./update-cover-image-modal";
@@ -35,7 +35,7 @@ export function LocationDetailsPage() {
   } = useLocationQuery(id || "");
   const facilities = useFacilitiesQuery(id || "");
   const { mutateAsync: deleteImage, isPending: isDeleting } =
-    useDeleteLocationImageMutation(id || "");
+    useDeleteLocationImageByUrlMutation(id || "");
 
   const handleUploadSuccess = () => {
     refetch();
@@ -47,11 +47,11 @@ export function LocationDetailsPage() {
     setIsCoverModalOpen(false);
   };
 
-  const handleDeleteImage = async (imageIndex: string) => {
+  const handleDeleteImage = async (imageUrl: string) => {
     if (!confirm("Are you sure you want to delete this image?")) return;
 
     try {
-      await deleteImage(imageIndex);
+      await deleteImage(imageUrl);
       showSuccess("Success", "Image deleted successfully!");
       refetch();
     } catch (error) {
@@ -182,6 +182,24 @@ export function LocationDetailsPage() {
               <p className="text-sm text-muted-foreground">Active Members</p>
               <p className="font-bebas text-4xl leading-none">{metrics.activeMembers || 0}</p>
               <p className="text-xs text-muted-foreground">Currently active</p>
+            </CardContent>
+          </Card>
+
+          <Card className="rounded-md border border-[#F4F4F4] bg-white p-5 shadow-none">
+            <CardContent className="space-y-3 p-0">
+              <p className="text-sm text-muted-foreground">Classes</p>
+              <p className="font-bebas text-4xl leading-none">{metrics.totalClasses || 0}</p>
+              <p className="text-xs text-muted-foreground">
+                {metrics.activeClasses || 0} active
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="rounded-md border border-[#F4F4F4] bg-white p-5 shadow-none">
+            <CardContent className="space-y-3 p-0">
+              <p className="text-sm text-muted-foreground">Average attendance</p>
+              <p className="font-bebas text-4xl leading-none">{metrics.averageAttendance || 0}</p>
+              <p className="text-xs text-muted-foreground">Per session, last 30 days</p>
             </CardContent>
           </Card>
 
@@ -352,7 +370,7 @@ export function LocationDetailsPage() {
                           // Always visible on touch screens and when focused.
                           className="absolute top-2 right-2 transition-opacity focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
                           aria-label={`Delete location image ${index + 1}`}
-                          onClick={() => handleDeleteImage(index.toString())}
+                          onClick={() => handleDeleteImage(imageUrl)}
                           disabled={isDeleting}
                         >
                           <IconTrash className="h-4 w-4" />
@@ -379,6 +397,7 @@ export function LocationDetailsPage() {
         open={isCoverModalOpen}
         onOpenChange={setIsCoverModalOpen}
         locationId={id || ""}
+        hasCoverImage={Boolean(locationData.coverImage)}
         onSuccess={handleCoverSuccess}
       />
     </DashboardLayout>

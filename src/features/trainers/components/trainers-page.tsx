@@ -20,7 +20,15 @@ import {
   trainerSpecialtyTags,
   trainerStatusVariant,
 } from "../lib/trainer-display";
-import { useResendTrainerInvitationMutation, useTrainersQuery } from "../services";
+import {
+  useResendTrainerInvitationMutation,
+  useSetTrainerSuspendedMutation,
+  useTrainersQuery,
+} from "../services";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { useAccess } from "@/features/access/hooks/use-access";
+import { PERMISSIONS } from "@/features/access/lib/permissions";
 import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import type { TrainerListItem } from "../types";
@@ -61,6 +69,28 @@ function TrainersGridSkeleton({ count = 6 }: { count?: number }) {
 export function TrainersPage() {
   const { showSuccess, showError } = useToast();
   const resendInvitation = useResendTrainerInvitationMutation();
+  const setSuspended = useSetTrainerSuspendedMutation();
+  const { can } = useAccess();
+  const canEdit = can(PERMISSIONS.trainersEdit);
+  const canSuspend = can(PERMISSIONS.trainersSuspend);
+  const [includeSuspended, setIncludeSuspended] = React.useState(false);
+  const handleSuspendToggle = async (trainer: TrainerListItem) => {
+    const suspend = !trainer.isSuspended;
+    try {
+      await setSuspended.mutateAsync({ id: trainer.id, suspended: suspend });
+      showSuccess(
+        suspend ? "Trainer suspended" : "Trainer activated",
+        `${trainerDisplayName(trainer)} was ${suspend ? "suspended" : "activated"}.`,
+      );
+      // The list changes under the dialog; close it rather than show stale state.
+      setIsViewOpen(false);
+    } catch (error) {
+      showError(
+        suspend ? "Couldn't suspend trainer" : "Couldn't activate trainer",
+        getApiErrorMessage(error, "Please try again."),
+      );
+    }
+  };
   const handleResendInvitation = async (trainer: TrainerListItem) => {
     try {
       const result = await resendInvitation.mutateAsync(trainer.id);
@@ -87,8 +117,10 @@ export function TrainersPage() {
   const [editingTrainer, setEditingTrainer] =
     React.useState<TrainerListItem | null>(null);
 
-  const listParams =
-    locationFilter === "all" ? {} : { locationId: locationFilter };
+  const listParams = {
+    ...(locationFilter === "all" ? {} : { locationId: locationFilter }),
+    ...(includeSuspended ? { includeSuspended: true } : {}),
+  };
   const {
     data: trainers = [],
     isLoading: trainersLoading,
@@ -143,6 +175,17 @@ export function TrainersPage() {
             locationDisabled={locationsLoading}
           />
 
+          <div className="mb-4 flex items-center gap-2">
+            <Checkbox
+              id="include-suspended"
+              checked={includeSuspended}
+              onCheckedChange={(v) => setIncludeSuspended(v === true)}
+            />
+            <Label htmlFor="include-suspended" className="font-normal">
+              Show suspended trainers
+            </Label>
+          </div>
+
           {trainersLoading ? (
             <TrainersGridSkeleton />
           ) : trainersError ? (
@@ -193,8 +236,14 @@ export function TrainersPage() {
                           </p>
                         </div>
                       </div>
-                      <Badge variant={trainerStatusVariant(trainer.status)}>
-                        {trainer.status}
+                      <Badge
+                        variant={
+                          trainer.isSuspended
+                            ? "destructive"
+                            : trainerStatusVariant(trainer.status)
+                        }
+                      >
+                        {trainer.isSuspended ? "suspended" : trainer.status}
                       </Badge>
                     </div>
 
@@ -264,9 +313,15 @@ export function TrainersPage() {
                 <p className="text-muted-foreground text-xs">Status</p>
                 <Badge
                   className="mt-1"
-                  variant={trainerStatusVariant(selectedTrainer.status)}
+                  variant={
+                    selectedTrainer.isSuspended
+                      ? "destructive"
+                      : trainerStatusVariant(selectedTrainer.status)
+                  }
                 >
-                  {selectedTrainer.status}
+                  {selectedTrainer.isSuspended
+                    ? "suspended"
+                    : selectedTrainer.status}
                 </Badge>
               </div>
               {selectedTrainer.bio?.trim() ? (
@@ -326,9 +381,21 @@ export function TrainersPage() {
                 Resend invitation
               </Button>
             ) : null}
-            <Button type="button" onClick={() => openForm(selectedTrainer)}>
-              Edit trainer
-            </Button>
+            {canSuspend && selectedTrainer ? (
+              <Button
+                type="button"
+                variant="outline"
+                loading={setSuspended.isPending}
+                onClick={() => void handleSuspendToggle(selectedTrainer)}
+              >
+                {selectedTrainer.isSuspended ? "Activate" : "Suspend"}
+              </Button>
+            ) : null}
+            {canEdit ? (
+              <Button type="button" onClick={() => openForm(selectedTrainer)}>
+                Edit trainer
+              </Button>
+            ) : null}
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -21,13 +21,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { QueryError } from "@/components/molecules/query-error";
-import { formatPlanPrice } from "../lib/billing-display";
+import { formatMonthlyPriceNgn, formatPlanPrice } from "../lib/billing-display";
 import { cn } from "@/lib/utils";
 import type {
   GymOwnerSubscriptionPlan,
   GymOwnerSubscriptionPlansResponse,
   MySubscriptionResponse,
+  ValidatePromoResponse,
 } from "../types";
+import { billingApi } from "../services/api";
 import {
   useGymOwnerPlansQuery,
   useSubscribeMutation,
@@ -300,6 +302,10 @@ export const SubscriptionPlanModal: FC<
   const [planToConfirm, setPlanToConfirm] =
     useState<GymOwnerSubscriptionPlan | null>(null);
   const [promoCode, setPromoCode] = useState("");
+  const [promoPreview, setPromoPreview] = useState<ValidatePromoResponse | null>(
+    null,
+  );
+  const [isCheckingPromo, setIsCheckingPromo] = useState(false);
   const offersTrial = current?.hasSubscription === false;
 
   useEffect(() => {
@@ -308,8 +314,23 @@ export const SubscriptionPlanModal: FC<
       setSelectingPlanId(null);
       setPlanToConfirm(null);
       setPromoCode("");
+      setPromoPreview(null);
     }
   }, [open]);
+
+  const checkPromoCode = async (planId: string) => {
+    const code = promoCode.trim();
+    if (!code) return;
+    setIsCheckingPromo(true);
+    try {
+      setPromoPreview(await billingApi.validatePromoCode(planId, code));
+    } catch (err) {
+      setPromoPreview(null);
+      showError("Error", getApiErrorMessage(err, "Could not check the promo code."));
+    } finally {
+      setIsCheckingPromo(false);
+    }
+  };
 
   const plans = useMemo(() => getPlansFromResponse(data), [data]);
 
@@ -329,7 +350,13 @@ export const SubscriptionPlanModal: FC<
       const code = promoCode.trim() || undefined;
 
       if (subscription?.subscription?.id) {
-        const result = await changePlan({ newPlanId: plan.id, promoCode: code });
+        // A plan change is not prorated: it starts a fresh cycle from the payment.
+        const result = await changePlan({
+          newPlanId: plan.id,
+          promoCode: code,
+          prorate: false,
+          extendEndDate: false,
+        });
         paymentUrl = result.paymentUrl;
       } else {
         const result = await subscribe({ planId: plan.id, promoCode: code });
@@ -488,16 +515,47 @@ export const SubscriptionPlanModal: FC<
               </dl>
               <p className="text-muted-foreground text-sm">
                 {subscription?.subscription?.id
-                  ? "Upgrades are paid at Paystack first, and the new plan applies once the payment succeeds. Moving to a cheaper plan is only possible after your current period ends."
+                  ? "Upgrades are paid at Paystack first, and the new plan applies once the payment succeeds. The new plan starts a fresh billing cycle from the payment, with no credit for unused time. Moving to a cheaper plan is only possible after your current period ends."
                   : "If a payment is needed you'll go to Paystack to complete it."}
               </p>
               <div className="space-y-1.5">
                 <Label htmlFor="plan-promo-code">Promo code (optional)</Label>
-                <Input
-                  id="plan-promo-code"
-                  value={promoCode}
-                  onChange={(event) => setPromoCode(event.target.value)}
-                />
+                <div className="flex gap-2">
+                  <Input
+                    id="plan-promo-code"
+                    value={promoCode}
+                    onChange={(event) => {
+                      setPromoCode(event.target.value);
+                      setPromoPreview(null);
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!promoCode.trim() || isSwitchInFlight}
+                    loading={isCheckingPromo}
+                    onClick={() => void checkPromoCode(planToConfirm.id)}
+                  >
+                    Check
+                  </Button>
+                </div>
+                {promoPreview && (
+                  <p
+                    role="status"
+                    className={cn(
+                      "text-sm",
+                      promoPreview.valid ? "text-foreground" : "text-destructive",
+                    )}
+                  >
+                    {promoPreview.valid
+                      ? `Code applies: ${
+                          promoPreview.discountType === "percentage"
+                            ? `${promoPreview.discount}% off`
+                            : `${formatMonthlyPriceNgn(promoPreview.discount)} off`
+                        }.`
+                      : (promoPreview.message ?? "This code cannot be used.")}
+                  </p>
+                )}
               </div>
               <div className="flex justify-end gap-3">
                 <Button

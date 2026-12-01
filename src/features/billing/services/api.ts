@@ -9,6 +9,7 @@ import type {
   ChangePlanResponse,
   SubscriptionPayment,
   ToggleAutoRenewResponse,
+  ValidatePromoResponse,
 } from "../types";
 
 const subscriptionsBasePath = "/api/subscriptions";
@@ -36,6 +37,15 @@ export const billingApi = {
     apiClient.post<ChangePlanResponse>(
       `${adminSubscriptionPlansPath}/change-plan`,
       payload,
+    ),
+
+  validatePromoCode: (
+    planId: string,
+    promoCode: string,
+  ): Promise<ValidatePromoResponse> =>
+    apiClient.post<ValidatePromoResponse>(
+      `${adminSubscriptionPlansPath}/plans/${planId}/validate-promo-code`,
+      { promoCode },
     ),
 
   cancelSubscription: (

@@ -7,10 +7,15 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { IconEdit, IconEye, IconPlus } from "@tabler/icons-react";
+import { IconEdit, IconEye, IconPlus, IconTrash } from "@tabler/icons-react";
+import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
+import { useAccess } from "@/features/access/hooks/use-access";
+import { PERMISSIONS } from "@/features/access/lib/permissions";
+import { useToast } from "@/hooks/use-toast";
+import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { type ColumnDef } from "@tanstack/react-table";
 import * as React from "react";
-import { useAvailableRolesQuery } from "../services";
+import { useAvailableRolesQuery, useDeleteRoleMutation } from "../services";
 import type { Role } from "../types";
 import { CreateRoleModal } from "./create-role-modal";
 import { EditRoleModal } from "./edit-role-modal";
@@ -56,6 +61,24 @@ export function RolesTab() {
   const [editingRole, setEditingRole] = React.useState<Role | null>(null);
   const [editOpen, setEditOpen] = React.useState(false);
   const { data: roles, isLoading, error, refetch } = useAvailableRolesQuery();
+  const { can } = useAccess();
+  const canDelete = can(PERMISSIONS.staffRolesDelete);
+  const { showSuccess, showError } = useToast();
+  const deleteRole = useDeleteRoleMutation();
+  const [deletingRole, setDeletingRole] = React.useState<Role | null>(null);
+
+  const confirmDelete = async () => {
+    if (!deletingRole) return;
+    try {
+      await deleteRole.mutateAsync(deletingRole.id);
+      showSuccess("Role deleted", `${deletingRole.name} was removed.`);
+      setDeletingRole(null);
+    } catch (err) {
+      // A 409 means staff still hold the role; the API says how many.
+      showError("Couldn't delete role", getApiErrorMessage(err, "Please try again."));
+      setDeletingRole(null);
+    }
+  };
 
   const openDetails = React.useCallback((role: Role) => {
     setViewingRole(role);
@@ -104,7 +127,7 @@ export function RolesTab() {
         id: "actions",
         header: "",
         enableSorting: false,
-        size: 96,
+        size: 128,
         cell: ({ row }) => (
           <div className="flex items-center gap-1">
             <Button
@@ -129,11 +152,23 @@ export function RolesTab() {
             >
               <IconEye className="size-4" />
             </Button>
+            {canDelete && !row.original.isSystem ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0"
+                aria-label={`Delete ${row.original.name}`}
+                onClick={() => setDeletingRole(row.original)}
+              >
+                <IconTrash className="size-4" />
+              </Button>
+            ) : null}
           </div>
         ),
       },
     ],
-    [openDetails, openEdit],
+    [openDetails, openEdit, canDelete],
   );
 
   const handleModalSuccess = () => {
@@ -186,6 +221,17 @@ export function RolesTab() {
             setDetailsOpen(open);
             if (!open) setViewingRole(null);
           }}
+        />
+
+        <ConfirmDialog
+          open={Boolean(deletingRole)}
+          title="Delete role?"
+          description={`${deletingRole?.name ?? "This role"} will be removed. A role that staff still hold can't be deleted until they are given another role.`}
+          confirmLabel="Delete"
+          destructive
+          loading={deleteRole.isPending}
+          onConfirm={() => void confirmDelete()}
+          onClose={() => setDeletingRole(null)}
         />
 
         <EditRoleModal

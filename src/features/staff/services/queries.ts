@@ -10,6 +10,8 @@ import type {
   CreatePermissionPayload,
   AssignStaffRolePayload,
   AssignLocationsPayload,
+  UpdateStaffPayload,
+  StaffStatusValue,
 } from "../types";
 
 export const staffQueryKeys = {
@@ -142,3 +144,37 @@ export const useResendStaffInvitationMutation = () =>
   useMutation({
     mutationFn: (staffId: string) => staffApi.resendInvitation(staffId),
   });
+
+export const useUpdateStaffMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ staffId, payload }: { staffId: string; payload: UpdateStaffPayload }) =>
+      staffApi.updateStaff(staffId, payload),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: staffQueryKeys.all }),
+  });
+};
+
+export const useSetStaffStatusMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ staffId, status }: { staffId: string; status: StaffStatusValue }) =>
+      staffApi.setStaffStatus(staffId, status),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: staffQueryKeys.all }),
+  });
+};
+
+export const useDeleteStaffMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (staffId: string) => staffApi.deleteStaff(staffId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: staffQueryKeys.all }),
+  });
+};
+
+export const useDeleteRoleMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (roleId: string) => rolesApi.deleteRole(roleId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: rolesQueryKeys.all }),
+  });
+};

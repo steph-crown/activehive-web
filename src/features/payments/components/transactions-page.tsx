@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
 import { useLocationsQuery } from "@/features/locations/services";
 import { useEffectiveLocationFilter } from "@/hooks/use-selected-location";
@@ -22,6 +23,7 @@ import {
   type TransactionRow,
   type TransactionStatus,
 } from "../services/transactions";
+import { TransactionDetailDialog } from "./transaction-detail-dialog";
 
 const STATUS_LABELS: Record<TransactionStatus, string> = {
   completed: "Completed",
@@ -31,7 +33,7 @@ const STATUS_LABELS: Record<TransactionStatus, string> = {
   cancelled: "Cancelled",
 };
 
-const columns: ColumnDef<TransactionRow>[] = [
+const buildColumns = (onView: (id: string) => void): ColumnDef<TransactionRow>[] => [
   { accessorKey: "member", header: "Member" },
   { accessorKey: "plan", header: "Plan" },
   {
@@ -56,6 +58,17 @@ const columns: ColumnDef<TransactionRow>[] = [
       return <Badge variant={variant}>{STATUS_LABELS[status] ?? status}</Badge>;
     },
   },
+  {
+    id: "actions",
+    header: "",
+    cell: ({ row }) => (
+      <div className="flex justify-end">
+        <Button size="sm" variant="outline" onClick={() => onView(row.original.id)}>
+          Details
+        </Button>
+      </div>
+    ),
+  },
 ];
 
 export function TransactionsPage() {
@@ -66,6 +79,8 @@ export function TransactionsPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [limit, setLimit] = useState(20);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const columns = useMemo(() => buildColumns(setDetailId), []);
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
   const isRangeInvalid = Boolean(dateFrom && dateTo && dateFrom > dateTo);
 
@@ -175,6 +190,7 @@ export function TransactionsPage() {
           {table}
         </div>
       </div>
+      <TransactionDetailDialog paymentId={detailId} onClose={() => setDetailId(null)} />
     </DashboardLayout>
   );
 }

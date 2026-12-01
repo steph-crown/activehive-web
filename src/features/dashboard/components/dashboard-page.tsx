@@ -23,8 +23,7 @@ import { isAxiosError } from "axios";
 import { QueryError } from "@/components/molecules/query-error";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { getApiErrorMessage } from "@/lib/get-api-error-message";
-import { downloadBlobFile } from "@/lib/download-blob-file";
+import { downloadBlobFile, getBlobErrorMessage } from "@/lib/download-blob-file";
 import { MembersTableSkeleton, SectionCardsSkeleton } from "./dashboard-skeleton";
 import { formatDisplayDate, localCalendarDateKey } from "@/lib/display-datetime";
 import {
@@ -100,28 +99,6 @@ const membersColumns: ColumnDef<MemberSubscription>[] = [
     ),
   },
 ];
-
-/** With `responseType: "blob"` the error body is a Blob; read the server message out of it. */
-async function getBlobErrorMessage(
-  error: unknown,
-  fallback: string,
-): Promise<string> {
-  if (isAxiosError(error) && error.response?.data instanceof Blob) {
-    try {
-      const body: unknown = JSON.parse(await error.response.data.text());
-      if (body && typeof body === "object" && "message" in body) {
-        const { message } = body as { message?: unknown };
-        if (typeof message === "string" && message.trim()) return message;
-        if (Array.isArray(message) && typeof message[0] === "string") {
-          return message[0];
-        }
-      }
-    } catch {
-      // Not JSON; fall through to the generic message.
-    }
-  }
-  return getApiErrorMessage(error, fallback);
-}
 
 /** One row per member (the endpoint returns subscriptions), newest first. */
 function uniqueMembers(rows: MemberSubscription[]): MemberSubscription[] {

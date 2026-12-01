@@ -4,6 +4,7 @@ import { trainersQueryKeys } from "./queries";
 import type {
   AssignTrainerToMemberPayload,
   CreateTrainerPayload,
+  ReassignTrainerPayload,
   UpdateTrainerPayload,
 } from "../types";
 
@@ -65,3 +66,38 @@ export const useResendTrainerInvitationMutation = () =>
   useMutation({
     mutationFn: (id: string) => trainersApi.resendInvitation(id),
   });
+
+export const useUnassignTrainerMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (assignmentId: string) => trainersApi.unassign(assignmentId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: trainersQueryKeys.all });
+    },
+  });
+};
+
+export const useReassignTrainerMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: ReassignTrainerPayload) =>
+      trainersApi.reassign(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: trainersQueryKeys.all });
+    },
+  });
+};
+
+export const useSetTrainerSuspendedMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, suspended }: { id: string; suspended: boolean }) =>
+      suspended ? trainersApi.suspend(id) : trainersApi.activate(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: trainersQueryKeys.all });
+    },
+  });
+};

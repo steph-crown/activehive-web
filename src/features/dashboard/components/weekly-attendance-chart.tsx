@@ -89,6 +89,12 @@ export function WeeklyAttendanceChart({
           {data?.subtitle ? (
             <p className="text-muted-foreground text-xs">{data.subtitle}</p>
           ) : null}
+          {filters.locationId || filters.startDate ? (
+            <p className="text-muted-foreground text-xs">
+              Shows your whole gym; the branch and date filters don't apply
+              to this chart.
+            </p>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-4 p-6">

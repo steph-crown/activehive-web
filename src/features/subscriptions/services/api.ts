@@ -3,6 +3,7 @@ import type {
   SubscriptionsResponse,
   SubscriptionsFilters,
   Subscription,
+  RenewalHistoryEntry,
   SubscriptionStatistics,
   UpdateSubscriptionStatusPayload,
   CancelSubscriptionPayload,
@@ -43,6 +44,8 @@ export const subscriptionsApi = {
       { params }
     );
   },
+  getRenewalHistory: (id: string): Promise<RenewalHistoryEntry[]> =>
+    apiClient.get<RenewalHistoryEntry[]>(`${subscriptionsPath}/${id}/renewal-history`),
   getSubscriptionById: (id: string): Promise<Subscription> =>
     apiClient.get<Subscription>(`${subscriptionsPath}/${id}`),
   updateSubscriptionStatus: (

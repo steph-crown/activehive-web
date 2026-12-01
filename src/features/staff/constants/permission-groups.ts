@@ -88,6 +88,26 @@ export const PERMISSION_FEATURE_GROUPS: PermissionFeatureGroup[] = [
         name: "Suspend Member",
         description: "Suspend/disable a member",
       },
+      {
+        code: "members.export",
+        name: "Export Members",
+        description: "Download the member list as CSV",
+      },
+      {
+        code: "members.documents.manage",
+        name: "Manage Member Documents",
+        description: "Upload and delete member documents",
+      },
+      {
+        code: "members.record-payment",
+        name: "Record Member Payment",
+        description: "Record cash, POS or mobile money payments",
+      },
+      {
+        code: "members.assign-plan",
+        name: "Assign Member Plan",
+        description: "Assign a membership plan to an existing member",
+      },
     ],
   },
   {
@@ -192,6 +212,16 @@ export const PERMISSION_FEATURE_GROUPS: PermissionFeatureGroup[] = [
         description: "Create a trainer",
       },
       {
+        code: "trainers.edit",
+        name: "Edit Trainer",
+        description: "Edit a trainer's details",
+      },
+      {
+        code: "trainers.suspend",
+        name: "Suspend Trainer",
+        description: "Suspend or reactivate a trainer",
+      },
+      {
         code: "trainers.assignments.view",
         name: "View Trainer Assignments",
         description: "View trainer/member assignments",
@@ -267,6 +297,16 @@ export const PERMISSION_FEATURE_GROUPS: PermissionFeatureGroup[] = [
         code: "classes.attendance.view",
         name: "View Attendance",
         description: "View attendance records",
+      },
+      {
+        code: "classes.attendance.manage",
+        name: "Manage Attendance",
+        description: "Record and correct class attendance",
+      },
+      {
+        code: "classes.bookings.manage",
+        name: "Manage Class Bookings",
+        description: "Book members into class sessions",
       },
     ],
   },
@@ -362,10 +402,25 @@ export const PERMISSION_FEATURE_GROUPS: PermissionFeatureGroup[] = [
         description: "Assign locations to a staff user",
       },
       {
+        code: "staff.users.edit",
+        name: "Edit Staff",
+        description: "Edit a staff member and change their status",
+      },
+      {
+        code: "staff.users.delete",
+        name: "Delete Staff",
+        description: "Delete a staff member",
+      },
+      {
         code: "staff.roles.manage",
         name: "Manage Staff Roles",
         description:
           "Create/manage staff roles (roles page + create role modal)",
+      },
+      {
+        code: "staff.roles.delete",
+        name: "Delete Staff Roles",
+        description: "Delete a role that no staff member holds",
       },
       {
         code: "staff.permissions.manage",
@@ -398,6 +453,11 @@ export const PERMISSION_FEATURE_GROUPS: PermissionFeatureGroup[] = [
         code: "locations.update-cover-image",
         name: "Update Location Cover Image",
         description: "Update a location cover image",
+      },
+      {
+        code: "locations.update",
+        name: "Update Location",
+        description: "Edit, deactivate or delete a location",
       },
     ],
   },

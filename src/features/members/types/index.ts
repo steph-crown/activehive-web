@@ -84,7 +84,9 @@ export type GymMemberDetailMember = {
   dateOfBirth?: string;
   gender?: string;
   fullNameOverride?: string;
-  address?: string;
+  address?: unknown;
+  /** Display-ready address line (the API's `address` is an object). */
+  addressText?: string;
 };
 
 export type MemberEmergencyContact = {
@@ -159,7 +161,10 @@ export type MemberDocumentEntry = {
   id: string;
   label: string;
   uploaded: boolean;
+  uploadedAt?: string;
   url?: string;
+  mimeType?: string;
+  bytes?: number;
 };
 
 export type GymMemberDetail = {
@@ -200,6 +205,11 @@ export type GymMemberDetail = {
   isExpiringSoon?: boolean;
   emergencyContact?: MemberEmergencyContact;
   health?: MemberHealthInfo;
+  healthInformation?: {
+    medicalConditions: string[];
+    injuries: string[];
+    allergies: string[];
+  };
   fitnessGoals?: string[];
   compliance?: MemberComplianceInfo;
   activityLog?: MemberActivityLogEntry[];
@@ -240,7 +250,8 @@ export type GymMemberDetailApiResponse = {
   dateOfBirth?: string;
   gender?: string;
   fullNameOverride?: string;
-  address?: string;
+  address?: unknown;
+  addressText?: string;
   role: string;
   status: string;
   isEmailVerified: boolean;
@@ -259,6 +270,11 @@ export type GymMemberDetailApiResponse = {
   preferredWorkoutTime?: string;
   emergencyContact?: MemberEmergencyContact;
   health?: MemberHealthInfo;
+  healthInformation?: {
+    medicalConditions: string[];
+    injuries: string[];
+    allergies: string[];
+  };
   fitnessGoals?: string[];
   compliance?: MemberComplianceInfo;
   activityLog?: MemberActivityLogEntry[];
@@ -277,7 +293,23 @@ export type CreateMemberResponse = {
   };
 };
 
-export type CreateMemberPayload = {
+/** Profile details accepted by create and update (all optional). */
+export type MemberProfileExtras = {
+  gender?: "male" | "female" | "other" | "prefer-not" | string | null;
+  address?: string | null;
+  /** Comma / newline separated text or a list. */
+  medicalConditions?: string | string[];
+  injuries?: string | string[];
+  allergies?: string | string[];
+  emergencyContactName?: string | null;
+  emergencyContactRelationship?: string | null;
+  emergencyContactPhone?: string | null;
+  fitnessGoals?: string[];
+  /** true records acceptance; false changes nothing. */
+  termsAccepted?: boolean;
+};
+
+export type CreateMemberPayload = MemberProfileExtras & {
   email: string;
   firstName: string;
   lastName: string;
@@ -308,7 +340,7 @@ export type ResendInvitationResponse = {
 };
 
 /** PATCH /api/gym-owner/dashboard/members/:id — omitted fields stay unchanged; null clears phone/dob. */
-export type UpdateMemberPayload = {
+export type UpdateMemberPayload = MemberProfileExtras & {
   firstName?: string;
   lastName?: string;
   phoneNumber?: string | null;
@@ -324,4 +356,49 @@ export type MemberSuspensionResponse = {
   message: string;
   memberId: string;
   isSuspended: boolean;
+};
+
+/** POST /api/gym-owner/members/:id/assign-plan */
+export type AssignPlanPayload = {
+  membershipPlanId: string;
+  locationId?: string;
+  promoCode?: string;
+  startDate?: string;
+  paymentMethod?: "online" | "offline";
+};
+
+export type AssignPlanResponse = {
+  message: string;
+  membershipId: string;
+  status: string;
+  amount: number;
+  /** Online only. */
+  paymentUrl?: string;
+  paymentReference?: string;
+};
+
+export type OfflinePaymentKind = "initial" | "renewal" | "plan_change";
+export type OfflinePaymentMethod = "cash" | "pos" | "mobile_money" | "other";
+
+/** POST /api/gym-owner/subscriptions/:id/record-payment */
+export type RecordPaymentPayload = {
+  kind: OfflinePaymentKind;
+  method: OfflinePaymentMethod;
+  newPlanId?: string;
+  promoCode?: string;
+  note?: string;
+  idempotencyKey?: string;
+};
+
+export type RecordPaymentResponse = {
+  message: string;
+  alreadyRecorded: boolean;
+  payment: {
+    id: string;
+    reference: string;
+    amount: number;
+    method: string;
+    status: string;
+    paidAt: string | null;
+  };
 };

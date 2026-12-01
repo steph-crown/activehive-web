@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { IconChevronLeft } from "@tabler/icons-react";
 
@@ -14,6 +15,9 @@ import { PERMISSIONS } from "@/features/access/lib/permissions";
 import { useAccess } from "@/features/access/hooks/use-access";
 import { useMemberByIdQuery } from "../services";
 import type { GymMemberDetail } from "../types";
+import { AssignPlanDialog } from "./assign-plan-dialog";
+import { RecordPaymentDialog } from "./record-payment-dialog";
+import { PaymentLinkDialog } from "./payment-link-dialog";
 import { MemberDetailTabPanels } from "./member-detail-tab-panels";
 import { useResendInvitation } from "./use-resend-invitation";
 import { useMemberSuspension } from "./use-member-suspension";
@@ -95,6 +99,11 @@ export function MemberDetailsPage() {
   const { isOwner, can } = useAccess();
   const canEdit = can(PERMISSIONS.membersEdit);
   const canSuspend = can(PERMISSIONS.membersSuspend);
+  const canAssignPlan = can(PERMISSIONS.membersAssignPlan);
+  const canRecordPayment = can(PERMISSIONS.membersRecordPayment);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
   const resendInvitation = useResendInvitation();
   const suspension = useMemberSuspension();
   const { id } = useParams<{ id: string }>();
@@ -123,7 +132,7 @@ export function MemberDetailsPage() {
                 : "Member details, membership, and activity"}
             </p>
           </div>
-          {isOwner || canEdit || canSuspend ? (
+          {isOwner || canEdit || canSuspend || canAssignPlan || canRecordPayment ? (
             <div className="flex items-center gap-2">
               {isOwner &&
               detail?.memberAccountStatus?.trim().toLowerCase() === "pending" ? (
@@ -134,6 +143,16 @@ export function MemberDetailsPage() {
                   disabled={!id}
                 >
                   Resend invite
+                </Button>
+              ) : null}
+              {canAssignPlan && detail ? (
+                <Button variant="outline" onClick={() => setAssignOpen(true)}>
+                  Assign plan
+                </Button>
+              ) : null}
+              {canRecordPayment && detail ? (
+                <Button variant="outline" onClick={() => setPaymentOpen(true)}>
+                  Record payment
                 </Button>
               ) : null}
               {!canSuspend ? null : detail?.isSuspended ? (
@@ -299,6 +318,29 @@ export function MemberDetailsPage() {
       </div>
       {resendInvitation.dialog}
       {suspension.dialog}
+      {detail ? (
+        <>
+          <AssignPlanDialog
+            open={assignOpen}
+            memberId={detail.memberId}
+            memberName={displayFullName(detail)}
+            onClose={() => setAssignOpen(false)}
+            onPaymentLink={setPaymentUrl}
+          />
+          <RecordPaymentDialog
+            open={paymentOpen}
+            subscriptionId={detail.id}
+            memberName={displayFullName(detail)}
+            status={detail.status}
+            onClose={() => setPaymentOpen(false)}
+          />
+        </>
+      ) : null}
+      <PaymentLinkDialog
+        url={paymentUrl}
+        title="Plan assigned: payment pending"
+        onClose={() => setPaymentUrl(null)}
+      />
     </DashboardLayout>
   );
 }

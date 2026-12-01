@@ -50,7 +50,8 @@ function formatSummary(row: LocationOperatingHoursDay) {
   if (!row.isOpen) {
     return "Closed";
   }
-  return `Open · ${row.openingTime} – ${row.closingTime}`;
+  const overnight = row.closingTime < row.openingTime;
+  return `Open · ${row.openingTime} – ${row.closingTime}${overnight ? " (next day)" : ""}`;
 }
 
 const HALF_HOURS = Array.from(
@@ -132,12 +133,13 @@ export function OperatingHoursPage() {
   const handleSave = () => {
     if (!locationId) return;
     const invalid = schedule.find(
-      (day) => day.isOpen && day.closingTime <= day.openingTime,
+      (day) => day.isOpen && day.closingTime === day.openingTime,
     );
     if (invalid) {
+      // A closing time before the opening time means closing after midnight.
       showError(
         "Check the times",
-        `${DAY_LABELS[invalid.dayOfWeek]} must close after it opens.`,
+        `${DAY_LABELS[invalid.dayOfWeek]} opens and closes at the same time.`,
       );
       setOpenAccordionItem(String(invalid.dayOfWeek));
       return;

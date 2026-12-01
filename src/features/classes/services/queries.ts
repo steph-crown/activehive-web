@@ -7,9 +7,12 @@ import type {
   UpdateClassPayload,
   CreateTemplatePayload,
   UseTemplatePayload,
+  RestartClassPayload,
   AssignTrainerPayload,
   ReuseClassPayload,
   AddClassAttendancePayload,
+  CorrectAttendancePayload,
+  OwnerBookMemberPayload,
   ClassAttendanceListQuery,
   ScheduleAttendanceQuery,
   ClassAttendancePaginated,
@@ -342,5 +345,47 @@ export const usePromoteWaitlistMutation = () => {
       classAttendanceApi.promoteFromWaitlist(waitlistId),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: classAttendanceQueryKeys.all }),
+  });
+};
+
+export const useRestartClassMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: RestartClassPayload) =>
+      classesApi.restartClass(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: classesQueryKeys.all });
+    },
+  });
+};
+
+export const useCorrectAttendanceMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      classScheduleId,
+      bookingId,
+      payload,
+    }: {
+      classScheduleId: string;
+      bookingId: string;
+      payload: CorrectAttendancePayload;
+    }) => classAttendanceApi.correctAttendance(classScheduleId, bookingId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: classAttendanceQueryKeys.all });
+      void queryClient.invalidateQueries({ queryKey: classesQueryKeys.all });
+    },
+  });
+};
+
+export const useBookMemberMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: OwnerBookMemberPayload) =>
+      classAttendanceApi.bookMember(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: classAttendanceQueryKeys.all });
+      void queryClient.invalidateQueries({ queryKey: classesQueryKeys.all });
+    },
   });
 };

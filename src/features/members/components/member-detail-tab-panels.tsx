@@ -1,10 +1,10 @@
+import { MemberDocumentsPanel } from "./member-documents-panel";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import { Loader2 } from "lucide-react";
 import {
   IconCircleCheckFilled,
   IconClock,
-  IconFileText,
   IconQrcode,
 } from "@tabler/icons-react";
 import { type ColumnDef } from "@tanstack/react-table";
@@ -367,7 +367,7 @@ export function MemberDetailTabPanels({ detail }: PanelsProps) {
             <ReadBox label="Date of birth" value={formatDob(m?.dateOfBirth)} />
           </div>
           <div className="mt-4">
-            <ReadArea label="Address" value={dash(m?.address)} />
+            <ReadArea label="Address" value={dash(m?.addressText)} />
           </div>
         </Card>
         <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
@@ -564,43 +564,7 @@ export function MemberDetailTabPanels({ detail }: PanelsProps) {
       </TabsContent>
 
       <TabsContent value="documents" className="mt-4">
-        <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
-          <SectionHeading>Member documents</SectionHeading>
-          <p className="text-muted-foreground mt-2 max-w-2xl text-sm">
-            Member documents such as waivers, ID copies, and medical clearances.
-          </p>
-          {documents.length === 0 ? (
-            <p className="text-muted-foreground mt-6 text-sm">
-              No document slots configured for this member.
-            </p>
-          ) : (
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              {documents.map((doc) => (
-                <div
-                  key={doc.id}
-                  className="flex items-center justify-between gap-3 rounded-md border border-[#F4F4F4] p-4"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <IconFileText className="text-muted-foreground size-8 shrink-0" />
-                    <span className="truncate text-sm font-medium">
-                      {doc.label}
-                    </span>
-                  </div>
-                  {doc.uploaded ? (
-                    <span className="flex shrink-0 items-center gap-1 text-sm font-medium text-emerald-600">
-                      <IconCircleCheckFilled className="size-4" />
-                      Uploaded
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground shrink-0 text-sm">
-                      Not uploaded
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
+        <MemberDocumentsPanel memberId={detail.memberId} documents={documents} />
       </TabsContent>
     </>
   );

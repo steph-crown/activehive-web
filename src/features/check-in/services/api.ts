@@ -50,6 +50,17 @@ export const checkInsApi = {
       params: listQueryParams(params),
     }),
 
+  /** CSV with the list's filters (no paging). */
+  exportCsv: (params: CheckInsListParams = {}): Promise<Blob> => {
+    const query = { ...listQueryParams(params) } as Record<string, unknown>;
+    delete query.page;
+    delete query.limit;
+    return apiClient.getBlob(`${checkInsPath}/export`, { params: query });
+  },
+
+  checkOut: (id: string): Promise<unknown> =>
+    apiClient.patch<unknown>(`${checkInsPath}/${id}/check-out`, {}),
+
   stats: (params: CheckInsStatsParams = {}): Promise<CheckInsStatsResponse> =>
     apiClient.get<CheckInsStatsResponse>(`${checkInsPath}/stats`, {
       params: statsQueryParams(params),

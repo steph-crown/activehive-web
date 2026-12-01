@@ -29,8 +29,10 @@ import { useForm, useFieldArray, type Resolver } from "react-hook-form";
 import * as yup from "yup";
 import { useUseTemplateMutation, useTemplatesQuery } from "../services";
 import { useLocationsQuery } from "@/features/locations/services";
-import { staffFullName } from "@/features/staff/lib/staff-display";
-import { useStaffQuery } from "@/features/staff/services";
+import { trainerDisplayName } from "@/features/trainers/lib/trainer-display";
+import { useTrainersQuery } from "@/features/trainers/services";
+import { toApiTime } from "../lib/sessions";
+import { gymNow } from "@/lib/gym-time";
 import type { ClassTemplate } from "../types";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { Input } from "@/components/ui/input";
@@ -45,14 +47,30 @@ const useTemplateSchema = yup.object({
     .array()
     .of(
       yup.object({
-        date: yup.string().required("Date is required"),
+        date: yup
+          .string()
+          .required("Date is required")
+          .test(
+            "not-past",
+            "Date cannot be in the past",
+            (value) => !value || value >= gymNow().date,
+          ),
         startTime: yup.string().required("Start time is required"),
-        endTime: yup.string().required("End time is required"),
+        endTime: yup
+          .string()
+          .required("End time is required")
+          .test(
+            "after-start",
+            "End must be after the start",
+            function (value) {
+              const start = this.parent.startTime as string | undefined;
+              return !value || !start || value > start;
+            },
+          ),
         notes: yup.string().optional(),
       }),
     )
-    .min(1, "At least one schedule is required")
-    .required(),
+    .defined(),
 });
 
 type UseTemplateFormValues = yup.InferType<typeof useTemplateSchema>;
@@ -74,7 +92,6 @@ export function UseTemplateModal({
   const { mutateAsync: createFromTemplate, isPending } = useUseTemplateMutation();
   const { data: templates } = useTemplatesQuery();
   const { data: locations } = useLocationsQuery();
-  const { data: staff } = useStaffQuery();
 
   const form = useForm<UseTemplateFormValues>({
     resolver: yupResolver(useTemplateSchema) as unknown as Resolver<UseTemplateFormValues>,
@@ -82,16 +99,15 @@ export function UseTemplateModal({
       templateClassId: selectedTemplate?.id || "",
       locationId: "",
       trainerId: "",
-      schedules: [
-        {
-          date: "",
-          startTime: "",
-          endTime: "",
-          notes: "",
-        },
-      ],
+      schedules: [],
     },
   });
+
+  const selectedLocationId = form.watch("locationId");
+  const trainers = useTrainersQuery(
+    selectedLocationId ? { locationId: selectedLocationId } : {},
+    { enabled: Boolean(selectedLocationId) },
+  );
 
   const { fields, append, remove } = useFieldArray({
     control: form.control,
@@ -101,17 +117,6 @@ export function UseTemplateModal({
   React.useEffect(() => {
     if (selectedTemplate) {
       form.setValue("templateClassId", selectedTemplate.id);
-      if ((selectedTemplate.schedules ?? []).length > 0) {
-        form.setValue(
-          "schedules",
-          (selectedTemplate.schedules ?? []).map((s) => ({
-            date: s.date,
-            startTime: s.startTime,
-            endTime: s.endTime,
-            notes: s.notes || undefined,
-          })),
-        );
-      }
     }
   }, [selectedTemplate, form]);
 
@@ -122,12 +127,15 @@ export function UseTemplateModal({
         locationId: data.locationId,
         trainerId:
           data.trainerId === "none" ? undefined : data.trainerId || undefined,
-        schedules: data.schedules.map((s) => ({
-          date: s.date,
-          startTime: s.startTime,
-          endTime: s.endTime,
-          notes: s.notes || undefined,
-        })),
+        // Without sessions, the API uses the template's upcoming ones.
+        schedules: data.schedules.length
+          ? data.schedules.map((s) => ({
+              date: s.date,
+              startTime: toApiTime(s.startTime),
+              endTime: toApiTime(s.endTime),
+              notes: s.notes || undefined,
+            }))
+          : undefined,
       };
       await createFromTemplate(payload);
       showSuccess("Success", "Class created from template successfully!");
@@ -135,14 +143,7 @@ export function UseTemplateModal({
         templateClassId: "",
         locationId: "",
         trainerId: "",
-        schedules: [
-          {
-            date: "",
-            startTime: "",
-            endTime: "",
-            notes: "",
-          },
-        ],
+        schedules: [],
       });
       onSuccess();
     } catch (error) {
@@ -222,6 +223,7 @@ export function UseTemplateModal({
                   <FormItem>
                     <FormLabel>Trainer (Optional)</FormLabel>
                     <Select
+                      disabled={!selectedLocationId || trainers.isLoading}
                       onValueChange={(value) =>
                         field.onChange(value === "none" ? undefined : value)
                       }
@@ -234,9 +236,9 @@ export function UseTemplateModal({
                       </FormControl>
                       <SelectContent>
                         <SelectItem value="none">No Trainer</SelectItem>
-                        {staff?.map((member) => (
+                        {(trainers.data ?? []).map((member) => (
                           <SelectItem key={member.id} value={member.id}>
-                            {staffFullName(member)}
+                            {trainerDisplayName(member)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -249,7 +251,7 @@ export function UseTemplateModal({
 
             <div>
               <div className="flex items-center justify-between mb-2">
-                <FormLabel>Schedules *</FormLabel>
+                <FormLabel>Sessions (optional)</FormLabel>
                 <Button
                   type="button"
                   variant="outline"
@@ -264,9 +266,15 @@ export function UseTemplateModal({
                   }
                 >
                   <IconPlus className="h-4 w-4 " />
-                  Add Schedule
+                  Add Session
                 </Button>
               </div>
+              {fields.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                  Leave empty to use the template's upcoming sessions, or add
+                  your own dates.
+                </p>
+              ) : null}
               {fields.map((field, index) => (
                 <div
                   key={field.id}
@@ -322,7 +330,7 @@ export function UseTemplateModal({
                     variant="ghost"
                     size="icon"
                     onClick={() => remove(index)}
-                    disabled={fields.length === 1}
+                    aria-label="Remove session"
                   >
                     <IconTrash className="h-4 w-4" />
                   </Button>
@@ -340,14 +348,7 @@ export function UseTemplateModal({
                     templateClassId: "",
                     locationId: "",
                     trainerId: "",
-                    schedules: [
-                      {
-                        date: "",
-                        startTime: "",
-                        endTime: "",
-                        notes: "",
-                      },
-                    ],
+                    schedules: [],
                   });
                 }}
               >

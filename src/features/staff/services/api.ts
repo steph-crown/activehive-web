@@ -9,6 +9,8 @@ import type {
   CreatePermissionPayload,
   AssignStaffRolePayload,
   AssignLocationsPayload,
+  UpdateStaffPayload,
+  StaffStatusValue,
 } from "../types";
 
 const staffPath = "/api/gym-owner/staff";
@@ -31,6 +33,12 @@ export const staffApi = {
     apiClient.post<{ message: string; emailSent: boolean }>(
       `${staffPath}/${staffId}/resend-invitation`,
     ),
+  updateStaff: (staffId: string, payload: UpdateStaffPayload): Promise<Staff> =>
+    apiClient.patch<Staff>(`${staffPath}/${staffId}`, payload),
+  setStaffStatus: (staffId: string, status: StaffStatusValue): Promise<Staff> =>
+    apiClient.patch<Staff>(`${staffPath}/${staffId}/status`, { status }),
+  deleteStaff: (staffId: string): Promise<{ message: string }> =>
+    apiClient.delete<{ message: string }>(`${staffPath}/${staffId}`),
   assignLocations: (
     staffId: string,
     payload: AssignLocationsPayload
@@ -45,6 +53,8 @@ export const rolesApi = {
     apiClient.post<Role>(rolesPath, payload),
   updateRole: (id: string, payload: UpdateRolePayload): Promise<Role> =>
     apiClient.patch<Role>(`${rolesPath}/${id}`, payload),
+  deleteRole: (id: string): Promise<{ message: string }> =>
+    apiClient.delete<{ message: string }>(`${rolesPath}/${id}`),
 };
 
 export const permissionsApi = {

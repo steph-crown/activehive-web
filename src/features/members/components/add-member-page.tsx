@@ -219,6 +219,22 @@ export function AddMemberPage() {
           paymentMethod: values.paymentMethod,
           notes: values.paymentNotes.trim() || undefined,
         },
+        gender: values.gender || undefined,
+        address: values.address.trim() || undefined,
+        // Profile details only count when the owner chose to fill them in now.
+        ...(values.profileOption === "fill"
+          ? {
+              emergencyContactName: values.emergencyContactName.trim(),
+              emergencyContactRelationship:
+                values.emergencyContactRelationship.trim(),
+              emergencyContactPhone: values.emergencyContactPhone.trim(),
+              fitnessGoals: values.fitnessGoals,
+              medicalConditions: values.medicalConditions.trim() || undefined,
+              injuries: values.injuries.trim() || undefined,
+              allergies: values.allergies.trim() || undefined,
+              termsAccepted: values.termsAccepted,
+            }
+          : {}),
       });
 
       let trainerError: string | null = null;
@@ -356,9 +372,6 @@ export function AddMemberPage() {
                       </FormItem>
                     )}
                   />
-                  <p className="text-muted-foreground text-sm">
-                    Gender and address aren't saved yet.
-                  </p>
                   <p className="text-muted-foreground text-sm">
                     The member is emailed an invitation to set a password and
                     finish their profile in the ActiveHive app.
@@ -623,12 +636,6 @@ export function AddMemberPage() {
 
               {step === 3 && (
                 <div className="grid gap-4">
-                  <p
-                    role="note"
-                    className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-                  >
-                    These details aren't saved yet.
-                  </p>
 
                   <div className="grid items-start gap-4 md:grid-cols-2">
                     {(

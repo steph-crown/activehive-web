@@ -16,3 +16,15 @@ export const useCreateCheckInMutation = () => {
     },
   });
 };
+
+export const useCheckOutMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => checkInsApi.checkOut(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: checkInsQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: membersQueryKeys.all });
+    },
+  });
+};

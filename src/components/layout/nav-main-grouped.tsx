@@ -160,12 +160,22 @@ export function NavMainGrouped() {
     {
       title: "Payments",
       icon: IconCurrencyNaira,
-      isActive: pathname === "/dashboard/payments/transactions",
+      isActive: pathname.startsWith("/dashboard/payments/"),
       items: [
         {
           title: "Transactions",
           href: "/dashboard/payments/transactions",
           isActive: pathname === "/dashboard/payments/transactions",
+        },
+        {
+          title: "Invoices",
+          href: "/dashboard/payments/invoices",
+          isActive: pathname === "/dashboard/payments/invoices",
+        },
+        {
+          title: "Refunds",
+          href: "/dashboard/payments/refunds",
+          isActive: pathname === "/dashboard/payments/refunds",
         },
       ],
     },

@@ -1,14 +1,16 @@
 import { DataTable } from "@/components/molecules/data-table";
+import { QueryError } from "@/components/molecules/query-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type ColumnDef } from "@tanstack/react-table";
 import * as React from "react";
 import { useTemplatesQuery } from "../services";
 import type { ClassTemplate } from "../types";
-import { CreateTemplateModal } from "./create-template-modal";
 import { UseTemplateModal } from "./use-template-modal";
 
-const templateColumns: ColumnDef<ClassTemplate>[] = [
+const createTemplateColumns = (
+  onUse: (template: ClassTemplate) => void,
+): ColumnDef<ClassTemplate>[] => [
   {
     accessorKey: "name",
     header: "Name",
@@ -17,22 +19,20 @@ const templateColumns: ColumnDef<ClassTemplate>[] = [
     ),
   },
   {
-    accessorKey: "category",
+    id: "category",
     header: "Category",
-    cell: ({ row }) => {
-      const template = row.original;
-      const category = template.category;
-      return <Badge variant="outline">{category || "N/A"}</Badge>;
-    },
+    cell: ({ row }) => (
+      <Badge variant="outline">{row.original.metadata?.category || "N/A"}</Badge>
+    ),
   },
   {
-    accessorKey: "difficulty",
+    id: "difficulty",
     header: "Difficulty",
-    cell: ({ row }) => {
-      const template = row.original;
-      const difficulty = template.difficulty;
-      return <Badge variant="secondary">{difficulty || "N/A"}</Badge>;
-    },
+    cell: ({ row }) => (
+      <Badge variant="secondary">
+        {row.original.metadata?.difficulty || "N/A"}
+      </Badge>
+    ),
   },
   {
     accessorKey: "capacity",
@@ -42,72 +42,61 @@ const templateColumns: ColumnDef<ClassTemplate>[] = [
     ),
   },
   {
-    accessorKey: "duration",
+    id: "duration",
     header: "Duration (min)",
-    cell: ({ row }) => {
-      const template = row.original;
-      const duration = template.duration;
-      return <div className="text-sm">{duration || 0}</div>;
-    },
+    cell: ({ row }) => (
+      <div className="text-sm">{row.original.metadata?.duration ?? "—"}</div>
+    ),
+  },
+  {
+    id: "actions",
+    header: "Actions",
+    cell: ({ row }) => (
+      <Button variant="outline" size="sm" onClick={() => onUse(row.original)}>
+        Use template
+      </Button>
+    ),
   },
 ];
 
-type ClassTemplatesTabProps = {
-  isCreateModalOpen: boolean;
-  onCreateModalOpenChange: (open: boolean) => void;
-};
-
-export function ClassTemplatesTab({
-  isCreateModalOpen,
-  onCreateModalOpenChange,
-}: Readonly<ClassTemplatesTabProps>) {
-  const [isUseModalOpen, setIsUseModalOpen] = React.useState(false);
+/** Owners can use the platform's templates; only platform admins create them. */
+export function ClassTemplatesTab() {
   const [selectedTemplate, setSelectedTemplate] =
     React.useState<ClassTemplate | null>(null);
-  const { data: templates, isLoading, refetch } = useTemplatesQuery();
+  const { data: templates, isLoading, error, refetch } = useTemplatesQuery();
+  const columns = React.useMemo(
+    () => createTemplateColumns(setSelectedTemplate),
+    [],
+  );
+
+  if (error) {
+    return (
+      <QueryError
+        title="We couldn't load templates"
+        error={error}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button
-          variant="outline"
-          onClick={() => {
-            setSelectedTemplate(null);
-            setIsUseModalOpen(true);
-          }}
-          disabled={!templates || templates.length === 0}
-        >
-          Use Template
-        </Button>
-      </div>
-
       <DataTable
-        data={templates || []}
-        columns={templateColumns}
+        data={templates ?? []}
+        columns={columns}
         enableTabs={false}
         getRowId={(row) => row.id}
         emptyMessage="No templates found."
         isLoading={isLoading}
       />
 
-      <CreateTemplateModal
-        open={isCreateModalOpen}
-        onOpenChange={onCreateModalOpenChange}
-        onSuccess={() => {
-          refetch();
-          onCreateModalOpenChange(false);
-        }}
-      />
-
       <UseTemplateModal
-        open={isUseModalOpen}
-        onOpenChange={setIsUseModalOpen}
-        selectedTemplate={selectedTemplate}
-        onSuccess={() => {
-          refetch();
-          setIsUseModalOpen(false);
-          setSelectedTemplate(null);
+        open={selectedTemplate !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedTemplate(null);
         }}
+        selectedTemplate={selectedTemplate}
+        onSuccess={() => setSelectedTemplate(null)}
       />
     </div>
   );

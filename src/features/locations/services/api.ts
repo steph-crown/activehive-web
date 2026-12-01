@@ -5,6 +5,7 @@ import type {
   GymOwnerProfilePatchPayload,
   LocationDetailsResponse,
   CreateLocationPayload,
+  UpdateLocationPayload,
   Facility,
   LocationOperatingHoursDay,
   PutLocationOperatingHoursPayload,
@@ -29,6 +30,18 @@ export const locationsApi = {
     apiClient.get<LocationDetailsResponse>(`${locationsPath}/${id}`),
   createLocation: (body: CreateLocationPayload): Promise<GymLocation> =>
     apiClient.post<GymLocation>(locationsPath, body),
+  updateLocation: (id: string, payload: UpdateLocationPayload): Promise<unknown> =>
+    apiClient.patch<unknown>(`${locationsPath}/${id}`, payload),
+  setLocationActive: (id: string, active: boolean): Promise<unknown> =>
+    apiClient.post<unknown>(
+      `${locationsPath}/${id}/${active ? "activate" : "deactivate"}`,
+    ),
+  deleteLocation: (id: string): Promise<{ message: string }> =>
+    apiClient.delete<{ message: string }>(`${locationsPath}/${id}`),
+  deleteLocationImageByUrl: (locationId: string, url: string): Promise<void> =>
+    apiClient.delete<void>(`${locationsPath}/${locationId}/images`, {
+      params: { url },
+    }),
   getFacilities: (locationId: string): Promise<Facility[]> =>
     apiClient.get<Facility[]>(`${locationsPath}/${locationId}/facilities`),
   createFacility: (
@@ -64,10 +77,10 @@ export const locationsApi = {
   uploadLocationImage: (
     locationId: string,
     image: File
-  ): Promise<{ imageUrl: string }> => {
+  ): Promise<{ coverImage: string }> => {
     const formData = new FormData();
     formData.append("image", image);
-    return apiClient.post<{ imageUrl: string }>(
+    return apiClient.post<{ coverImage: string }>(
       `${locationsPath}/${locationId}/images`,
       formData,
       {
@@ -84,10 +97,10 @@ export const locationsApi = {
     apiClient.delete<void>(
       `${locationsPath}/${locationId}/images/${imageIndex}`
     ),
-  uploadCoverImage: (locationId: string, image: File): Promise<{ imageUrl: string }> => {
+  uploadCoverImage: (locationId: string, image: File): Promise<{ coverImage: string }> => {
     const formData = new FormData();
     formData.append("image", image);
-    return apiClient.post<{ imageUrl: string }>(
+    return apiClient.post<{ coverImage: string }>(
       `${locationsPath}/${locationId}/cover-image`,
       formData,
       {
@@ -97,6 +110,12 @@ export const locationsApi = {
       }
     );
   },
+  removeCoverImage: (
+    locationId: string,
+  ): Promise<{ message: string; locationId: string }> =>
+    apiClient.delete<{ message: string; locationId: string }>(
+      `${locationsPath}/${locationId}/cover-image`,
+    ),
   getOperatingHours: (
     locationId: string,
   ): Promise<LocationOperatingHoursDay[]> =>

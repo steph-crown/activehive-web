@@ -43,7 +43,15 @@ function profileToForm(profile: GymOwnerProfile): GymProfileForm {
   };
 }
 
-const EDITABLE_FIELDS = ["website", "instagram", "facebook", "twitterX"] as const;
+const EDITABLE_FIELDS = [
+  "description",
+  "gymEmail",
+  "gymPhone",
+  "website",
+  "instagram",
+  "facebook",
+  "twitterX",
+] as const;
 type EditableField = (typeof EDITABLE_FIELDS)[number];
 
 const isWebAddress = (value: string) =>
@@ -118,6 +126,16 @@ export function GymProfilePage() {
     const payload: GymOwnerProfilePatchPayload = Object.fromEntries(
       changed.map((field) => [field, (edits[field] ?? "").trim()]),
     );
+    if (payload.gymEmail !== undefined) {
+      if (!payload.gymEmail) {
+        showError("Check the email", "The gym email can't be empty.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.gymEmail)) {
+        showError("Check the email", "Enter a valid email address.");
+        return;
+      }
+    }
     if (payload.website !== undefined && !isWebAddress(payload.website)) {
       showError("Check the website", "Enter a web address such as yourgym.com.");
       return;
@@ -174,8 +192,9 @@ export function GymProfilePage() {
                   <div className="grid gap-4">
                     <h2 className="text-lg font-semibold">Basic Information</h2>
                     <p className="text-muted-foreground text-sm">
-                      Greyed-out details and the logo can't be edited here yet.
-                      Contact support if they need to change.
+                      The gym name, registration number and logo were verified
+                      when your application was approved, so they can't be
+                      changed here. Contact support if they need to change.
                     </p>
                     <Card className="gap-4 border-[#F4F4F4] p-5 shadow-none">
                       <ProfileField
@@ -196,10 +215,10 @@ export function GymProfilePage() {
                       <ProfileField
                         label="Description"
                         value={formData?.description ?? ""}
-                        onChange={() => undefined}
+                        onChange={(value) => updateField("description", value)}
                         placeholder="Enter gym description"
                         textarea
-                        disabled
+                        disabled={!canEdit || saving}
                       />
                     </Card>
                   </div>
@@ -210,17 +229,17 @@ export function GymProfilePage() {
                       <ProfileField
                         label="Gym Email"
                         value={formData?.gymEmail ?? ""}
-                        onChange={() => undefined}
+                        onChange={(value) => updateField("gymEmail", value)}
                         placeholder="Enter gym email"
                         type="email"
-                        disabled
+                        disabled={!canEdit || saving}
                       />
                       <ProfileField
                         label="Gym Phone"
                         value={formData?.gymPhone ?? ""}
-                        onChange={() => undefined}
+                        onChange={(value) => updateField("gymPhone", value)}
                         placeholder="Enter gym phone"
-                        disabled
+                        disabled={!canEdit || saving}
                       />
                       <ProfileField
                         label="Website"

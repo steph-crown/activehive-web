@@ -17,10 +17,14 @@ export type TrainerListItem = {
   bio?: string | null;
   createdAt: string;
   trainerLocations?: TrainerListLocation[];
+  /** Present when listed with includeSuspended: suspended at this gym. */
+  isSuspended?: boolean;
 };
 
 export type TrainersListParams = {
   locationId?: string;
+  /** Also list trainers suspended at this gym (each then has isSuspended). */
+  includeSuspended?: boolean;
 };
 
 /** GET /api/admin/specialties/active */
@@ -98,6 +102,14 @@ export type TrainerAssignment = {
   trainer: TrainerAssignmentTrainerProfile;
   member: TrainerAssignmentMemberProfile;
   location: TrainerAssignmentLocationProfile;
+};
+
+export type ReassignTrainerPayload = {
+  currentTrainerId: string;
+  newTrainerId: string;
+  memberId: string;
+  locationId: string;
+  notes?: string;
 };
 
 export type TrainerAssignmentsListParams = {

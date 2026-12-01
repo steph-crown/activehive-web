@@ -88,6 +88,33 @@ export type AddPromoCodePayload = {
   isActive?: boolean;
 };
 
+export type UpdatePromoCodePayload = {
+  discountType?: "percentage" | "fixed";
+  discountValue?: number;
+  validFrom?: string;
+  validUntil?: string;
+  /** null removes the limit. */
+  maxUses?: number | null;
+  isActive?: boolean;
+};
+
+export type PromoRedemption = {
+  id: string;
+  planId: string;
+  code: string;
+  memberId: string | null;
+  paymentId: string | null;
+  originalPrice: number | string;
+  discountApplied: number | string;
+  amountPaid: number | string;
+  createdAt: string;
+};
+
+export type PromoRedemptionsPage = {
+  data: PromoRedemption[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+};
+
 export type TogglePromoCodePayload = {
   isActive: boolean;
 };

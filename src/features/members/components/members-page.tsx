@@ -17,8 +17,11 @@ import { QueryError } from "@/components/molecules/query-error";
 import {
   IconDots,
   IconEdit,
+  IconCash,
+  IconDownload,
   IconEye,
   IconPlus,
+  IconTransfer,
   IconMailForward,
   IconQrcode,
   IconUserCheck,
@@ -29,7 +32,13 @@ import { type ColumnDef } from "@tanstack/react-table";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useInstantCheckIn } from "@/features/check-in/hooks/use-instant-check-in";
-import { useMembersQuery } from "../services";
+import { useMembersQuery, membersApi } from "../services";
+import { AssignPlanDialog } from "./assign-plan-dialog";
+import { RecordPaymentDialog } from "./record-payment-dialog";
+import { PaymentLinkDialog } from "./payment-link-dialog";
+import { useToast } from "@/hooks/use-toast";
+import { downloadBlobFile, getBlobErrorMessage } from "@/lib/download-blob-file";
+import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { useResendInvitation } from "./use-resend-invitation";
 import { useMemberSuspension } from "./use-member-suspension";
 import type { MemberSubscription } from "../types";
@@ -58,6 +67,18 @@ export function MembersPage() {
   const canCheckIn = can(PERMISSIONS.checkInsCreate);
   const canEdit = can(PERMISSIONS.membersEdit);
   const canSuspend = can(PERMISSIONS.membersSuspend);
+  const canExport = can(PERMISSIONS.membersExport);
+  const canAssignPlan = can(PERMISSIONS.membersAssignPlan);
+  const canRecordPayment = can(PERMISSIONS.membersRecordPayment);
+  const { showError } = useToast();
+  const [isExporting, setIsExporting] = React.useState(false);
+  const [assignTarget, setAssignTarget] = React.useState<{ memberId: string; name: string } | null>(null);
+  const [paymentTarget, setPaymentTarget] = React.useState<{
+    subscriptionId: string;
+    name: string;
+    status: string;
+  } | null>(null);
+  const [paymentUrl, setPaymentUrl] = React.useState<string | null>(null);
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
 
   const effectiveLocationId =
@@ -231,6 +252,33 @@ export function MembersPage() {
                       Resend invite
                     </DropdownMenuItem>
                   ) : null}
+                  {canAssignPlan ? (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        setAssignTarget({
+                          memberId: row.original.memberId,
+                          name: fullName,
+                        })
+                      }
+                    >
+                      <IconTransfer className="mr-2 size-4" />
+                      Assign plan
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canRecordPayment ? (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        setPaymentTarget({
+                          subscriptionId: row.original.id,
+                          name: fullName,
+                          status: row.original.status,
+                        })
+                      }
+                    >
+                      <IconCash className="mr-2 size-4" />
+                      Record payment
+                    </DropdownMenuItem>
+                  ) : null}
                   {canSuspend ? (
                     row.original.status === "suspended" ? (
                       <DropdownMenuItem
@@ -261,7 +309,7 @@ export function MembersPage() {
         },
       },
     ],
-    [navigate, executeCheckIn, loadingRowIds, canCheckIn, canEdit, canSuspend, isOwner, resendInvitation, suspension],
+    [navigate, executeCheckIn, loadingRowIds, canCheckIn, canEdit, canSuspend, canAssignPlan, canRecordPayment, isOwner, resendInvitation, suspension],
   );
 
   const filteredMembers = React.useMemo(() => {
@@ -284,6 +332,21 @@ export function MembersPage() {
     });
   }, [dateFilter, members, searchQuery]);
 
+  const exportCsv = async () => {
+    setIsExporting(true);
+    try {
+      const blob = await membersApi.exportMembers({
+        locationId: effectiveLocationId,
+        search: searchQuery,
+      });
+      downloadBlobFile(blob, "members.csv");
+    } catch (err) {
+      showError("Couldn't export members", await getBlobErrorMessage(err, getApiErrorMessage(err, "Please try again.")));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   return (
     <DashboardLayout>
       <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
@@ -294,12 +357,24 @@ export function MembersPage() {
               Manage your gym members and their information.
             </p>
           </div>
-          {isOwner ? (
-            <Button onClick={() => navigate("/dashboard/members/new")}>
-              <IconPlus className="h-4 w-4 " />
-              Add Member
-            </Button>
-          ) : null}
+          <div className="flex items-center gap-2">
+            {canExport ? (
+              <Button
+                variant="outline"
+                loading={isExporting}
+                onClick={() => void exportCsv()}
+              >
+                <IconDownload className="h-4 w-4" />
+                Export CSV
+              </Button>
+            ) : null}
+            {isOwner ? (
+              <Button onClick={() => navigate("/dashboard/members/new")}>
+                <IconPlus className="h-4 w-4 " />
+                Add Member
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         <div className="px-4 lg:px-6">
@@ -339,6 +414,25 @@ export function MembersPage() {
 
       {suspension.dialog}
       {resendInvitation.dialog}
+      <AssignPlanDialog
+        open={Boolean(assignTarget)}
+        memberId={assignTarget?.memberId ?? ""}
+        memberName={assignTarget?.name ?? ""}
+        onClose={() => setAssignTarget(null)}
+        onPaymentLink={setPaymentUrl}
+      />
+      <RecordPaymentDialog
+        open={Boolean(paymentTarget)}
+        subscriptionId={paymentTarget?.subscriptionId ?? ""}
+        memberName={paymentTarget?.name ?? ""}
+        status={paymentTarget?.status}
+        onClose={() => setPaymentTarget(null)}
+      />
+      <PaymentLinkDialog
+        url={paymentUrl}
+        title="Plan assigned: payment pending"
+        onClose={() => setPaymentUrl(null)}
+      />
     </DashboardLayout>
   );
 }

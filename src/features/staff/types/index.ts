@@ -135,3 +135,13 @@ export type AssignStaffRolePayload = {
 export type AssignLocationsPayload = {
   locationIds: string[];
 };
+
+/** PATCH `/api/gym-owner/staff/{id}`; fields left out are unchanged. */
+export type UpdateStaffPayload = {
+  firstName?: string;
+  lastName?: string;
+  phoneNumber?: string | null;
+  department?: string | null;
+};
+
+export type StaffStatusValue = "active" | "inactive" | "suspended";

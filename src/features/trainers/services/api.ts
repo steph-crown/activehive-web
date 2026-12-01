@@ -1,6 +1,7 @@
 import { apiClient } from "@/lib/api-client";
 import type {
   AssignTrainerToMemberPayload,
+  ReassignTrainerPayload,
   CreateTrainerPayload,
   ResendInvitationResult,
   TrainerAssignment,
@@ -23,6 +24,7 @@ export const trainersApi = {
   list: (params: TrainersListParams = {}): Promise<TrainerListItem[]> => {
     const query: Record<string, string> = {};
     if (params.locationId) query.locationId = params.locationId;
+    if (params.includeSuspended) query.includeSuspended = "true";
     return apiClient.get<TrainerListItem[]>(trainersPath, { params: query });
   },
 
@@ -45,6 +47,12 @@ export const trainersApi = {
   update: (id: string, payload: UpdateTrainerPayload): Promise<unknown> =>
     apiClient.put<unknown>(`${trainersPath}/${id}`, payload),
 
+  suspend: (id: string): Promise<unknown> =>
+    apiClient.patch<unknown>(`${trainersPath}/${id}/suspend`, {}),
+
+  activate: (id: string): Promise<unknown> =>
+    apiClient.patch<unknown>(`${trainersPath}/${id}/activate`, {}),
+
   resendInvitation: (id: string): Promise<ResendInvitationResult> =>
     apiClient.post<ResendInvitationResult>(`${trainersPath}/${id}/resend-invitation`),
 
@@ -66,6 +74,12 @@ export const trainersApi = {
     if (notes) body.notes = notes;
     return apiClient.post<unknown>(`${trainersPath}/assignments`, body);
   },
+
+  unassign: (assignmentId: string): Promise<unknown> =>
+    apiClient.delete<unknown>(`${trainersPath}/assignments/${assignmentId}`),
+
+  reassign: (payload: ReassignTrainerPayload): Promise<unknown> =>
+    apiClient.post<unknown>(`${trainersPath}/assignments/reassign`, payload),
 
   listAssignments: (
     params: TrainerAssignmentsListParams = {},

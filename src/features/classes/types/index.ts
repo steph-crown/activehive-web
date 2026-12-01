@@ -229,11 +229,41 @@ export type AddClassAttendancePayload = {
 };
 
 /** GET `/api/class-booking/owner/schedule/{classScheduleId}` */
+export type SessionRosterMember = {
+  id?: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  phoneNumber?: string | null;
+};
+
 export type SessionRosterBooking = {
   id: string;
   memberId: string;
   status: string;
-  member?: { firstName?: string; lastName?: string; email?: string } | null;
+  member?: SessionRosterMember | null;
+  bookedAt?: string;
+  cancelledAt?: string | null;
+};
+
+export type SessionWaitlistEntry = {
+  id: string;
+  member?: SessionRosterMember | null;
+  position: number;
+  status: string;
+  joinedAt?: string;
+  notifiedAt?: string | null;
+};
+
+export type SessionRoster = {
+  bookings: SessionRosterBooking[];
+  waitlist?: SessionWaitlistEntry[];
+  statistics?: {
+    totalSeats: number;
+    bookedSeats: number;
+    availableSeats: number;
+    waitlistCount: number;
+  };
 };
 
 /** GET `/api/gym-owner/class-attendance` query */

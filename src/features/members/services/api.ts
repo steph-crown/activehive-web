@@ -6,6 +6,7 @@ import type {
   GymMemberDetail,
   GymMemberDetailApiResponse,
   MemberSubscription,
+  ResendInvitationResponse,
 } from "../types";
 
 const membersPath = "/api/gym-owner/dashboard/members/with-payment";
@@ -30,4 +31,9 @@ export const membersApi = {
     payload: CreateMemberPayload
   ): Promise<CreateMemberResponse> =>
     apiClient.post<CreateMemberResponse>(membersPath, payload),
+  resendInvitation: (memberId: string): Promise<ResendInvitationResponse> =>
+    apiClient.post<ResendInvitationResponse>(
+      "/api/gym-owner/dashboard/members/resend-invitation",
+      { memberId },
+    ),
 };

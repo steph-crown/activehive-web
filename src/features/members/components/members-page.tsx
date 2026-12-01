@@ -28,6 +28,7 @@ import {
   IconEdit,
   IconEye,
   IconPlus,
+  IconMailForward,
   IconQrcode,
   IconUserOff,
 } from "@tabler/icons-react";
@@ -37,6 +38,7 @@ import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useInstantCheckIn } from "@/features/check-in/hooks/use-instant-check-in";
 import { useMembersQuery } from "../services";
+import { useResendInvitation } from "./use-resend-invitation";
 import type { MemberSubscription } from "../types";
 import { formatDisplayDate, localCalendarDateKey } from "@/lib/display-datetime";
 import {
@@ -61,6 +63,7 @@ export function MembersPage() {
   const { showInfo } = useToast();
   const { executeCheckIn, loadingRowIds } = useInstantCheckIn();
   const { can, isOwner } = useAccess();
+  const resendInvitation = useResendInvitation();
   const canCheckIn = can(PERMISSIONS.checkInsCreate);
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
 
@@ -224,6 +227,17 @@ export function MembersPage() {
                         <IconEdit className="mr-2 size-4" />
                         Edit member
                       </DropdownMenuItem>
+                      {row.original.member?.status === "pending" ? (
+                        <DropdownMenuItem
+                          disabled={resendInvitation.isPending}
+                          onClick={() =>
+                            void resendInvitation.resend(row.original.memberId)
+                          }
+                        >
+                          <IconMailForward className="mr-2 size-4" />
+                          Resend invite
+                        </DropdownMenuItem>
+                      ) : null}
                       <DropdownMenuItem
                         className="text-red-600 focus:text-red-600"
                         onClick={() => setSuspendTarget(row.original)}
@@ -240,7 +254,7 @@ export function MembersPage() {
         },
       },
     ],
-    [navigate, executeCheckIn, loadingRowIds, canCheckIn, isOwner],
+    [navigate, executeCheckIn, loadingRowIds, canCheckIn, isOwner, resendInvitation],
   );
 
   const filteredMembers = React.useMemo(() => {
@@ -349,6 +363,7 @@ export function MembersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {resendInvitation.dialog}
     </DashboardLayout>
   );
 }

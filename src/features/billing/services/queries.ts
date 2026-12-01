@@ -7,12 +7,15 @@ import type {
   CancelSubscriptionPayload,
   SubscribeResponse,
   ChangePlanResponse,
+  SubscriptionPayment,
 } from "../types";
 
 export const billingQueryKeys = {
   all: ["billing"] as const,
   mySubscription: () => [...billingQueryKeys.all, "my-subscription"] as const,
   plans: () => [...billingQueryKeys.all, "plans"] as const,
+  payments: (subscriptionId: string) =>
+    [...billingQueryKeys.all, "payments", subscriptionId] as const,
 };
 
 export const useMySubscriptionQuery = ({
@@ -63,6 +66,31 @@ export const useCancelSubscriptionMutation = () => {
   return useMutation({
     mutationFn: (payload: CancelSubscriptionPayload) =>
       billingApi.cancelSubscription(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: billingQueryKeys.mySubscription(),
+      });
+    },
+  });
+};
+
+export const useSubscriptionPaymentsQuery = (subscriptionId: string) =>
+  useQuery<SubscriptionPayment[]>({
+    queryKey: billingQueryKeys.payments(subscriptionId),
+    queryFn: () => billingApi.getSubscriptionPayments(subscriptionId),
+    enabled: Boolean(subscriptionId),
+  });
+
+export const useToggleAutoRenewMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      subscriptionId,
+      enable,
+    }: {
+      subscriptionId: string;
+      enable: boolean;
+    }) => billingApi.toggleAutoRenew(subscriptionId, enable),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: billingQueryKeys.mySubscription(),

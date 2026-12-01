@@ -2,6 +2,7 @@ import { useLocation } from "react-router-dom";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { LocationSelector } from "@/components/location-selector";
+import { NotificationsBell } from "@/features/notifications/components";
 
 /** First match wins, so specific paths come before their parents. */
 const PAGE_TITLES: Array<[RegExp, string]> = [
@@ -25,6 +26,8 @@ const PAGE_TITLES: Array<[RegExp, string]> = [
   [/^\/dashboard\/(locations\/[^/]+\/)?operating-hours$/, "Operating Hours"],
   [/^\/dashboard\/locations\/[^/]+$/, "Location Details"],
   [/^\/dashboard\/gym-profile$/, "Gym Profile"],
+  [/^\/dashboard\/announcements$/, "Announcements"],
+  [/^\/dashboard\/terms$/, "Terms & Documents"],
   [/^\/dashboard\/staff$/, "Staff"],
   [/^\/dashboard\/staff\/roles$/, "Roles"],
   [/^\/dashboard\/payments\/transactions$/, "Transactions"],
@@ -49,7 +52,8 @@ export function SiteHeader() {
         />
         <h1 className="text-base font-medium">{title}</h1>
 
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <NotificationsBell />
           <LocationSelector />
         </div>
       </div>

@@ -44,3 +44,8 @@ export const useCreateMemberMutation = () => {
     },
   });
 };
+
+export const useResendInvitationMutation = () =>
+  useMutation({
+    mutationFn: (memberId: string) => membersApi.resendInvitation(memberId),
+  });

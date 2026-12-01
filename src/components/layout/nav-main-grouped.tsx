@@ -12,6 +12,8 @@ import {
   IconCurrencyNaira,
   IconMapPin,
   IconMessage,
+  IconSettings,
+  IconSpeakerphone,
   IconUserShield,
   IconUsers,
 } from "@tabler/icons-react";
@@ -187,6 +189,18 @@ export function NavMainGrouped() {
       ],
     },
     {
+      title: "Announcements",
+      icon: IconSpeakerphone,
+      isActive: pathname === "/dashboard/announcements",
+      items: [
+        {
+          title: "All Announcements",
+          href: "/dashboard/announcements",
+          isActive: pathname === "/dashboard/announcements",
+        },
+      ],
+    },
+    {
       title: "Staff Management",
       icon: IconUserShield,
       isActive: isStaffUsersActive || isStaffRolesActive,
@@ -217,6 +231,18 @@ export function NavMainGrouped() {
           title: "Add Location",
           href: "/dashboard/locations/new",
           isActive: isAddLocationActive,
+        },
+      ],
+    },
+    {
+      title: "Settings",
+      icon: IconSettings,
+      isActive: pathname === "/dashboard/terms",
+      items: [
+        {
+          title: "Terms & Documents",
+          href: "/dashboard/terms",
+          isActive: pathname === "/dashboard/terms",
         },
       ],
     },

@@ -14,6 +14,7 @@ import { useAccess } from "@/features/access/hooks/use-access";
 import { useMemberByIdQuery } from "../services";
 import type { GymMemberDetail } from "../types";
 import { MemberDetailTabPanels } from "./member-detail-tab-panels";
+import { useResendInvitation } from "./use-resend-invitation";
 
 function dash(v: string | null | undefined): string {
   if (v == null) return "—";
@@ -90,6 +91,7 @@ const TAB_ITEMS = [
 export function MemberDetailsPage() {
   const navigate = useNavigate();
   const { isOwner } = useAccess();
+  const resendInvitation = useResendInvitation();
   const { id } = useParams<{ id: string }>();
   const { data: detail, isLoading, isError, error } = useMemberByIdQuery(id);
 
@@ -117,12 +119,24 @@ export function MemberDetailsPage() {
             </p>
           </div>
           {isOwner ? (
-            <Button
-              onClick={() => id && navigate(`/dashboard/members/${id}/edit`)}
-              disabled={!id}
-            >
-              Edit member
-            </Button>
+            <div className="flex items-center gap-2">
+              {detail?.memberAccountStatus?.trim().toLowerCase() === "pending" ? (
+                <Button
+                  variant="outline"
+                  loading={resendInvitation.isPending}
+                  onClick={() => id && void resendInvitation.resend(id)}
+                  disabled={!id}
+                >
+                  Resend invite
+                </Button>
+              ) : null}
+              <Button
+                onClick={() => id && navigate(`/dashboard/members/${id}/edit`)}
+                disabled={!id}
+              >
+                Edit member
+              </Button>
+            </div>
           ) : null}
         </div>
 
@@ -241,6 +255,7 @@ export function MemberDetailsPage() {
           </>
         )}
       </div>
+      {resendInvitation.dialog}
     </DashboardLayout>
   );
 }

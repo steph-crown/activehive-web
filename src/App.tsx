@@ -90,6 +90,10 @@ const MemberSetupPassword = lazy(
   () => import("@/app/member/setup-password/page"),
 );
 const PaymentCallback = lazy(() => import("@/app/payment/callback/page"));
+const Announcements = lazy(
+  () => import("@/app/dashboard/announcements/page"),
+);
+const Terms = lazy(() => import("@/app/dashboard/terms/page"));
 const NotFound = lazy(() => import("@/app/not-found/page"));
 
 function AppRoutes() {
@@ -206,6 +210,11 @@ function AppRoutes() {
                   path="/dashboard/marketing/sms-campaigns"
                   element={<SmsCampaigns />}
                 />
+                <Route
+                  path="/dashboard/announcements"
+                  element={<Announcements />}
+                />
+                <Route path="/dashboard/terms" element={<Terms />} />
               </Route>
             </Route>
           </Route>

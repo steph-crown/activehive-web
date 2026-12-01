@@ -26,6 +26,7 @@ import {
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
 import { QueryError } from "@/components/molecules/query-error";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { SessionRosterCard } from "./session-roster-card";
 import { isCancelledSession, sortSessions } from "../lib/sessions";
 import { useLocationsQuery } from "@/features/locations/services";
 import {
@@ -595,6 +596,8 @@ export function AttendancePage({
             }
           />
         ) : null}
+
+        {scheduleView ? <SessionRosterCard sessionId={scheduleFilter} /> : null}
 
         {isRangeInvalid && !scheduleView ? (
           <p role="alert" className="text-destructive text-sm">

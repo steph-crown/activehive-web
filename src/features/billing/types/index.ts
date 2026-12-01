@@ -120,3 +120,19 @@ export interface ChangePlanResponse {
   reference: string | null;
   accessCode?: string;
 }
+
+/** One row of `GET /api/payments/subscriptions/{subscriptionId}` (a bare array). */
+export interface SubscriptionPayment {
+  id: string;
+  /** A decimal column, so the API returns it as a string. */
+  amount: string | number;
+  paymentMethod: string;
+  status: string;
+  reference: string | null;
+  createdAt: string;
+}
+
+export interface ToggleAutoRenewResponse {
+  success: boolean;
+  message: string;
+}

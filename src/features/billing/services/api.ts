@@ -6,6 +6,8 @@ import type {
   CancelSubscriptionPayload,
   SubscribeResponse,
   ChangePlanResponse,
+  SubscriptionPayment,
+  ToggleAutoRenewResponse,
 } from "../types";
 
 const subscriptionsBasePath = "/api/subscriptions";
@@ -37,4 +39,21 @@ export const billingApi = {
 
   cancelSubscription: (payload?: CancelSubscriptionPayload): Promise<void> =>
     apiClient.patch<void>(`${adminSubscriptionPlansPath}/cancel`, payload ?? {}),
+
+  /** Payments recorded against the owner's platform subscription. */
+  getSubscriptionPayments: (
+    subscriptionId: string,
+  ): Promise<SubscriptionPayment[]> =>
+    apiClient.get<SubscriptionPayment[]>(
+      `/api/payments/subscriptions/${subscriptionId}`,
+    ),
+
+  toggleAutoRenew: (
+    subscriptionId: string,
+    enable: boolean,
+  ): Promise<ToggleAutoRenewResponse> =>
+    apiClient.put<ToggleAutoRenewResponse>(
+      `/api/auto-renewal/subscription/${subscriptionId}/toggle`,
+      { enable },
+    ),
 };

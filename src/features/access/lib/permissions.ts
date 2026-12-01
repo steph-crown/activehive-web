@@ -27,6 +27,8 @@ export const isDashboardRole = (role: string | null | undefined) =>
 
 const ROUTE_ACCESS: Array<[RegExp, AccessRequirement]> = [
   [/^\/profile\/?$/, "any"],
+  [/^\/dashboard\/announcements\/?$/, "owner"],
+  [/^\/dashboard\/terms\/?$/, "owner"],
   [/^\/dashboard\/members\/new\/?$/, "owner"],
   [/^\/dashboard\/members\/[^/]+\/edit\/?$/, "owner"],
   [/^\/dashboard\/members(\/[^/]+)?\/?$/, PERMISSIONS.membersView],

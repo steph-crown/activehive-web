@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
@@ -15,7 +16,12 @@ import {
   getNextPaymentLabel,
   isPendingCancellation,
 } from "../lib/billing-display";
-import { billingQueryKeys, useMySubscriptionQuery } from "../services";
+import {
+  billingQueryKeys,
+  useMySubscriptionQuery,
+  useToggleAutoRenewMutation,
+} from "../services";
+import { PaymentHistoryCard } from "./payment-history-card";
 import { PaymentStatusBanner } from "@/features/payments/components/payment-status-banner";
 import { usePaymentVerification } from "@/features/payments/services/verify";
 import { CancelSubscriptionDialog } from "./cancel-subscription-dialog";
@@ -32,15 +38,15 @@ export function BillingPage() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { showError } = useToast();
+  const { showError, showSuccess } = useToast();
+  const toggleAutoRenew = useToggleAutoRenewMutation();
   const { data, isLoading, error, refetch } = useMySubscriptionQuery();
   const errorMessage = error
     ? getApiErrorMessage(error, "Failed to load subscription.")
     : null;
 
   // Paystack sends the owner back here with ?trxref=&reference=.
-  const reference =
-    searchParams.get("reference") ?? searchParams.get("trxref");
+  const reference = searchParams.get("reference") ?? searchParams.get("trxref");
   const [paymentReference] = useState(reference);
   const verification = usePaymentVerification(paymentReference);
   const isConfirmingPayment =
@@ -146,7 +152,8 @@ export function BillingPage() {
                 {formatBillingDate(
                   subscriptionData?.isTrial
                     ? (subscriptionData.subscription?.trialEndDate ?? null)
-                    : (subscriptionData?.subscription?.subscriptionEndDate ?? null),
+                    : (subscriptionData?.subscription?.subscriptionEndDate ??
+                        null),
                 )}
               </span>
               .
@@ -188,19 +195,27 @@ export function BillingPage() {
           </div>
         )}
 
-        {!isLoading && !errorMessage && !hasActiveSub && !isConfirmingPayment && (
-          <div className="px-4 lg:px-6">
-            <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
-              <h2 className="text-lg font-semibold">No active subscription</h2>
-              <p className="text-muted-foreground mt-2 text-sm">
-                Choose a plan to unlock full access to your gym dashboard.
-              </p>
-              <Button className="mt-4" onClick={() => setIsPlanModalOpen(true)}>
-                Choose a plan
-              </Button>
-            </Card>
-          </div>
-        )}
+        {!isLoading &&
+          !errorMessage &&
+          !hasActiveSub &&
+          !isConfirmingPayment && (
+            <div className="px-4 lg:px-6">
+              <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
+                <h2 className="text-lg font-semibold">
+                  No active subscription
+                </h2>
+                <p className="text-muted-foreground mt-2 text-sm">
+                  Choose a plan to unlock full access to your gym dashboard.
+                </p>
+                <Button
+                  className="mt-4"
+                  onClick={() => setIsPlanModalOpen(true)}
+                >
+                  Choose a plan
+                </Button>
+              </Card>
+            </div>
+          )}
 
         {subscriptionData && !isLoading && !errorMessage && (
           <>
@@ -221,7 +236,8 @@ export function BillingPage() {
                     <span className="text-right font-medium">
                       {formatPlanPrice(
                         subscriptionData.subscription?.monthlyPrice ?? null,
-                        subscriptionData.subscription?.platformPlan?.billingPeriod,
+                        subscriptionData.subscription?.platformPlan
+                          ?.billingPeriod,
                       )}
                     </span>
                   </div>
@@ -247,9 +263,43 @@ export function BillingPage() {
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-muted-foreground">Auto renew</span>
-                    <span className="text-right font-medium">
-                      {subscriptionData.subscription?.autoRenew ? "Yes" : "No"}
-                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="text-right font-medium">
+                        {subscriptionData.subscription?.autoRenew
+                          ? "Yes"
+                          : "No"}
+                      </span>
+                      {subscriptionData.subscription ? (
+                        <Switch
+                          aria-label="Auto renew"
+                          checked={Boolean(
+                            subscriptionData.subscription.autoRenew,
+                          )}
+                          disabled={toggleAutoRenew.isPending}
+                          onCheckedChange={(enable) =>
+                            toggleAutoRenew.mutate(
+                              {
+                                subscriptionId:
+                                  subscriptionData.subscription!.id,
+                                enable,
+                              },
+                              {
+                                onSuccess: (res) =>
+                                  showSuccess("Auto renew", res.message),
+                                onError: (err) =>
+                                  showError(
+                                    "Could not update auto renew",
+                                    getApiErrorMessage(
+                                      err,
+                                      "Please try again.",
+                                    ),
+                                  ),
+                              },
+                            )
+                          }
+                        />
+                      ) : null}
+                    </div>
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-muted-foreground">
@@ -268,6 +318,14 @@ export function BillingPage() {
                 </div>
               </Card>
             </div>
+
+            {subscriptionData.subscription ? (
+              <div className="px-4 lg:px-6">
+                <PaymentHistoryCard
+                  subscriptionId={subscriptionData.subscription.id}
+                />
+              </div>
+            ) : null}
 
             <div className="px-4 lg:px-6">
               <Tabs defaultValue="overview" className="w-full">

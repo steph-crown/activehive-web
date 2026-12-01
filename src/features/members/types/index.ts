@@ -37,6 +37,8 @@ export type MemberSubscription = {
     firstName: string;
     lastName: string;
     phoneNumber?: string;
+    /** Account status; "pending" until the member accepts their invitation. */
+    status?: string;
   };
   gymId: string;
   gym?: {
@@ -282,5 +284,19 @@ export type CreateMemberPayload = {
   payment: {
     paymentMethod: "online" | "offline";
     notes?: string;
+  };
+};
+
+/** POST /api/gym-owner/dashboard/members/resend-invitation */
+export type ResendInvitationResponse = {
+  success: boolean;
+  message: string;
+  data: {
+    memberId: string;
+    email: string;
+    /** New GYM-XXXX-XXXX code, valid 7 days; the previous code stops working. */
+    invitationCode: string;
+    expiresAt: string;
+    emailSent: boolean;
   };
 };

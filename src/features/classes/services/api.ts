@@ -15,7 +15,7 @@ import type {
   ClassRecurrence,
   SeriesChangeResponse,
   SessionChangeResponse,
-  SessionRosterBooking,
+  SessionRoster,
   UpdateSessionPayload,
 } from "../types";
 
@@ -115,8 +115,16 @@ export const classAttendanceApi = {
   /** Who is booked on a session. */
   getSessionRoster: (
     classScheduleId: string,
-  ): Promise<{ bookings: SessionRosterBooking[] }> =>
-    apiClient.get(`/api/class-booking/owner/schedule/${classScheduleId}`),
+  ): Promise<SessionRoster> =>
+    apiClient.get<SessionRoster>(
+      `/api/class-booking/owner/schedule/${classScheduleId}`,
+    ),
+
+  /** CSV of booked and waitlisted members for one session. */
+  exportSessionRoster: (classScheduleId: string): Promise<Blob> =>
+    apiClient.getBlob(
+      `/api/class-booking/owner/schedule/${classScheduleId}/export`,
+    ),
 
   /** Paginated attendance across classes (optional filters). */
   listAttendance: (params: ClassAttendanceListQuery): Promise<unknown> =>

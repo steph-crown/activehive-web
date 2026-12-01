@@ -1,5 +1,6 @@
 import { BlockLoader } from "@/components/loader/block-loader";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { AccessBlockedListener } from "@/features/access/components/access-blocked-listener";
 import {
   GuestOnly,
   RequireAccess,
@@ -102,6 +103,7 @@ function AppRoutes() {
   return (
     // Keyed by path so an error on one page doesn't stick after navigating away.
     <ErrorBoundary key={pathname}>
+      <AccessBlockedListener />
       <Suspense fallback={<BlockLoader />}>
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />

@@ -112,6 +112,8 @@ export function normalizeGymMemberDetail(
       fullNameOverride: raw.fullNameOverride,
       address: raw.address,
     },
+    isSuspended: raw.isSuspended ?? false,
+    suspensionReason: raw.suspensions?.[0]?.reason ?? null,
     gymId: "",
     gym: undefined,
     membershipPlanId: sub?.membershipPlanId ?? plan?.id ?? "",

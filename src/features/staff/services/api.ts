@@ -25,6 +25,12 @@ export const staffApi = {
     payload: AssignStaffRolePayload,
   ): Promise<Staff> =>
     apiClient.patch<Staff>(`${staffPath}/${staffId}/role`, payload),
+  resendInvitation: (
+    staffId: string,
+  ): Promise<{ message: string; emailSent: boolean }> =>
+    apiClient.post<{ message: string; emailSent: boolean }>(
+      `${staffPath}/${staffId}/resend-invitation`,
+    ),
   assignLocations: (
     staffId: string,
     payload: AssignLocationsPayload

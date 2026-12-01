@@ -4,14 +4,6 @@ import { TableFilterBar } from "@/components/molecules/table-filter-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -21,7 +13,6 @@ import { DashboardLayout } from "@/features/dashboard/components/dashboard-layou
 import { useLocationsQuery } from "@/features/locations/services";
 import { useAccess } from "@/features/access/hooks/use-access";
 import { PERMISSIONS } from "@/features/access/lib/permissions";
-import { useToast } from "@/hooks/use-toast";
 import { QueryError } from "@/components/molecules/query-error";
 import {
   IconDots,
@@ -30,6 +21,7 @@ import {
   IconPlus,
   IconMailForward,
   IconQrcode,
+  IconUserCheck,
   IconUserOff,
 } from "@tabler/icons-react";
 import { Loader2 } from "lucide-react";
@@ -39,6 +31,7 @@ import { useNavigate } from "react-router-dom";
 import { useInstantCheckIn } from "@/features/check-in/hooks/use-instant-check-in";
 import { useMembersQuery } from "../services";
 import { useResendInvitation } from "./use-resend-invitation";
+import { useMemberSuspension } from "./use-member-suspension";
 import type { MemberSubscription } from "../types";
 import { formatDisplayDate, localCalendarDateKey } from "@/lib/display-datetime";
 import {
@@ -57,14 +50,14 @@ export function MembersPage() {
   );
   const [searchQuery, setSearchQuery] = React.useState("");
   const [dateFilter, setDateFilter] = React.useState("");
-  const [suspendTarget, setSuspendTarget] =
-    React.useState<MemberSubscription | null>(null);
   const navigate = useNavigate();
-  const { showInfo } = useToast();
   const { executeCheckIn, loadingRowIds } = useInstantCheckIn();
   const { can, isOwner } = useAccess();
   const resendInvitation = useResendInvitation();
+  const suspension = useMemberSuspension();
   const canCheckIn = can(PERMISSIONS.checkInsCreate);
+  const canEdit = can(PERMISSIONS.membersEdit);
+  const canSuspend = can(PERMISSIONS.membersSuspend);
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
 
   const effectiveLocationId =
@@ -215,37 +208,51 @@ export function MembersPage() {
                     <IconEye className="mr-2 size-4" />
                     View profile
                   </DropdownMenuItem>
-                  {isOwner ? (
-                    <>
+                  {canEdit ? (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        navigate(
+                          `/dashboard/members/${row.original.memberId}/edit`,
+                        )
+                      }
+                    >
+                      <IconEdit className="mr-2 size-4" />
+                      Edit member
+                    </DropdownMenuItem>
+                  ) : null}
+                  {isOwner && row.original.member?.status === "pending" ? (
+                    <DropdownMenuItem
+                      disabled={resendInvitation.isPending}
+                      onClick={() =>
+                        void resendInvitation.resend(row.original.memberId)
+                      }
+                    >
+                      <IconMailForward className="mr-2 size-4" />
+                      Resend invite
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canSuspend ? (
+                    row.original.status === "suspended" ? (
                       <DropdownMenuItem
+                        disabled={suspension.isPending}
                         onClick={() =>
-                          navigate(
-                            `/dashboard/members/${row.original.memberId}/edit`,
-                          )
+                          void suspension.reactivate(row.original.memberId, fullName)
                         }
                       >
-                        <IconEdit className="mr-2 size-4" />
-                        Edit member
+                        <IconUserCheck className="mr-2 size-4" />
+                        Reactivate
                       </DropdownMenuItem>
-                      {row.original.member?.status === "pending" ? (
-                        <DropdownMenuItem
-                          disabled={resendInvitation.isPending}
-                          onClick={() =>
-                            void resendInvitation.resend(row.original.memberId)
-                          }
-                        >
-                          <IconMailForward className="mr-2 size-4" />
-                          Resend invite
-                        </DropdownMenuItem>
-                      ) : null}
+                    ) : (
                       <DropdownMenuItem
                         className="text-red-600 focus:text-red-600"
-                        onClick={() => setSuspendTarget(row.original)}
+                        onClick={() =>
+                          suspension.suspend(row.original.memberId, fullName)
+                        }
                       >
                         <IconUserOff className="mr-2 size-4" />
                         Suspend
                       </DropdownMenuItem>
-                    </>
+                    )
                   ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -254,7 +261,7 @@ export function MembersPage() {
         },
       },
     ],
-    [navigate, executeCheckIn, loadingRowIds, canCheckIn, isOwner, resendInvitation],
+    [navigate, executeCheckIn, loadingRowIds, canCheckIn, canEdit, canSuspend, isOwner, resendInvitation, suspension],
   );
 
   const filteredMembers = React.useMemo(() => {
@@ -330,39 +337,7 @@ export function MembersPage() {
         </div>
       </div>
 
-      <Dialog
-        open={!!suspendTarget}
-        onOpenChange={() => setSuspendTarget(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Suspend member?</DialogTitle>
-            <DialogDescription>
-              Suspending members isn't available yet.{" "}
-              {suspendTarget
-                ? `${subscriptionMemberFullName(suspendTarget.member)} will not be suspended.`
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSuspendTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                showInfo(
-                  "Not available yet",
-                  "Suspending members isn't available yet. No changes were made.",
-                );
-                setSuspendTarget(null);
-              }}
-            >
-              Confirm Suspend
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {suspension.dialog}
       {resendInvitation.dialog}
     </DashboardLayout>
   );

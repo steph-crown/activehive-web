@@ -16,6 +16,8 @@ export type StepOneResponse = {
 export type VerifyEmailPayload = {
   email: string;
   otp: string;
+  /** From step 1; binds the code to this sign-up attempt. */
+  sessionId: string;
 };
 
 export type VerifyEmailResponse = {

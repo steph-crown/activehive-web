@@ -120,6 +120,20 @@ export const classAttendanceApi = {
       `/api/class-booking/owner/schedule/${classScheduleId}`,
     ),
 
+  /** Cancel a member's booking; the member is told and the seat goes to the waitlist. */
+  cancelBooking: (
+    bookingId: string,
+    reason?: string,
+  ): Promise<{ message: string; waitlistNotified?: boolean }> =>
+    apiClient.post(
+      `/api/class-booking/owner/bookings/${bookingId}/cancel`,
+      reason ? { reason } : {},
+    ),
+
+  /** Book a waitlisted member into a free seat. */
+  promoteFromWaitlist: (waitlistId: string): Promise<{ message: string }> =>
+    apiClient.post(`/api/class-booking/owner/waitlist/${waitlistId}/promote`),
+
   /** CSV of booked and waitlisted members for one session. */
   exportSessionRoster: (classScheduleId: string): Promise<Blob> =>
     apiClient.getBlob(

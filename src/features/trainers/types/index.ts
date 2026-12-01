@@ -105,3 +105,10 @@ export type TrainerAssignmentsListParams = {
   trainerId?: string;
   memberId?: string;
 };
+
+/** POST /api/trainers/:id/resend-invitation and /api/gym-owner/staff/:id/resend-invitation */
+export type ResendInvitationResult = {
+  message: string;
+  /** False when the email provider couldn't deliver; the new link still replaced the old one. */
+  emailSent: boolean;
+};

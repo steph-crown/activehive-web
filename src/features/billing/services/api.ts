@@ -4,6 +4,7 @@ import type {
   MySubscriptionResponse,
   ChangePlanPayload,
   CancelSubscriptionPayload,
+  CancelSubscriptionResponse,
   SubscribeResponse,
   ChangePlanResponse,
   SubscriptionPayment,
@@ -37,8 +38,10 @@ export const billingApi = {
       payload,
     ),
 
-  cancelSubscription: (payload?: CancelSubscriptionPayload): Promise<void> =>
-    apiClient.patch<void>(`${adminSubscriptionPlansPath}/cancel`, payload ?? {}),
+  cancelSubscription: (
+    payload?: CancelSubscriptionPayload,
+  ): Promise<CancelSubscriptionResponse> =>
+    apiClient.patch<CancelSubscriptionResponse>(`${adminSubscriptionPlansPath}/cancel`, payload ?? {}),
 
   /** Payments recorded against the owner's platform subscription. */
   getSubscriptionPayments: (

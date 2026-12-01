@@ -60,3 +60,8 @@ export const useUpdateTrainerMutation = () => {
     },
   });
 };
+
+export const useResendTrainerInvitationMutation = () =>
+  useMutation({
+    mutationFn: (id: string) => trainersApi.resendInvitation(id),
+  });

@@ -43,6 +43,7 @@ import { subscriptionMemberFullName } from "@/features/members/lib/subscription-
 import { formatPlanDuration } from "@/features/membership-plans/constants/durations";
 import { localCalendarDateKey } from "@/lib/display-datetime";
 import { formatNgn } from "@/lib/format-ngn";
+import { PaymentLinkDialog } from "@/features/members/components/payment-link-dialog";
 
 // Update Status Modal
 const updateStatusSchema = yup.object({
@@ -352,6 +353,7 @@ export function ChangeSubscriptionPlanModal({
   const { showSuccess, showError } = useToast();
   const { mutateAsync: changePlan, isPending } =
     useChangeSubscriptionPlanMutation();
+  const [paymentLink, setPaymentLink] = React.useState<string | null>(null);
   const { data: membershipPlans, isLoading: plansLoading } =
     useMembershipPlansQuery(subscription?.location?.id);
 
@@ -379,15 +381,17 @@ export function ChangeSubscriptionPlanModal({
     if (!subscription) return;
 
     try {
-      await changePlan({
+      // The server ignores prorate and extendEndDate: the plan changes once
+      // the member pays the new plan's price.
+      const result = await changePlan({
         id: subscription.id,
-        payload: {
-          newPlanId: data.newPlanId,
-          prorate: data.prorate,
-          extendEndDate: data.extendEndDate,
-        },
+        payload: { newPlanId: data.newPlanId },
       });
-      showSuccess("Success", "Subscription plan changed successfully!");
+      if (result.paymentUrl) {
+        setPaymentLink(result.paymentUrl);
+        return;
+      }
+      showSuccess("Success", result.message ?? "Plan change started.");
       onSuccess();
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Failed to change plan."));
@@ -399,13 +403,25 @@ export function ChangeSubscriptionPlanModal({
   );
 
   return (
+    <>
+    <PaymentLinkDialog
+      url={paymentLink}
+      title="Plan change pending payment"
+      description="The member was sent this payment link. The plan stays the same, and the change is pending until it is paid."
+      onClose={() => {
+        setPaymentLink(null);
+        onSuccess();
+      }}
+    />
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Change Subscription Plan</DialogTitle>
           <DialogDescription>
             Change the membership plan for{" "}
-            {subscriptionMemberFullName(subscription?.member)}
+            {subscriptionMemberFullName(subscription?.member)}. The member is
+            sent a payment link for the new plan, and the change stays
+            pending until it is paid.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -458,12 +474,13 @@ export function ChangeSubscriptionPlanModal({
                   <div className="space-y-0.5">
                     <FormLabel>Prorate Price</FormLabel>
                     <div className="text-sm text-muted-foreground">
-                      Adjust price based on remaining time
+                      Not applied: the member pays the new plan's full price
                     </div>
                   </div>
                   <FormControl>
                     <Checkbox
                       checked={field.value}
+                      disabled
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -479,13 +496,14 @@ export function ChangeSubscriptionPlanModal({
                   <div className="space-y-0.5">
                     <FormLabel>Extend End Date</FormLabel>
                     <div className="text-sm text-muted-foreground">
-                      Add the new plan's duration to the later of the current end
-                      date and today
+                      Not applied: the end date is set when the payment is
+                      verified
                     </div>
                   </div>
                   <FormControl>
                     <Checkbox
                       checked={field.value}
+                      disabled
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -502,12 +520,13 @@ export function ChangeSubscriptionPlanModal({
                 Cancel
               </Button>
               <Button type="submit" disabled={isPending}>
-                {isPending ? "Changing..." : "Change Plan"}
+                {isPending ? "Sending..." : "Send payment link"}
               </Button>
             </DialogFooter>
           </form>
         </Form>
       </DialogContent>
     </Dialog>
+    </>
   );
 }

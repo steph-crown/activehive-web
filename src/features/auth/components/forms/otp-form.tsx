@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { useForm } from "react-hook-form";
@@ -57,7 +58,7 @@ export function OtpForm({ className, ...props }: React.ComponentProps<"form">) {
 
   const onSubmit = async (data: OtpFormValues) => {
     try {
-      const response = await verifyEmail({ email, otp: data.otp });
+      const response = await verifyEmail({ email, otp: data.otp, sessionId });
       showSuccess(
         "Success",
         response.message ?? "Email verified. You can now proceed."
@@ -79,7 +80,12 @@ export function OtpForm({ className, ...props }: React.ComponentProps<"form">) {
       startCooldown();
       form.reset();
     } catch (error) {
-      showError("Error", getApiErrorMessage(error, "Unable to resend OTP."));
+      // 503 means the email provider failed; the cooldown was released, so retry is fine.
+      const unavailable = isAxiosError(error) && error.response?.status === 503;
+      showError(
+        unavailable ? "Email not sent" : "Error",
+        getApiErrorMessage(error, "Unable to resend OTP."),
+      );
     }
   };
 

@@ -137,3 +137,8 @@ export const useCreatePermissionMutation = () => {
     },
   });
 };
+
+export const useResendStaffInvitationMutation = () =>
+  useMutation({
+    mutationFn: (staffId: string) => staffApi.resendInvitation(staffId),
+  });

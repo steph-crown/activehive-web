@@ -24,7 +24,9 @@ import {
   staffStatusVariant,
 } from "../lib/staff-display";
 import { QueryError } from "@/components/molecules/query-error";
-import { useStaffQuery } from "../services";
+import { useStaffQuery, useResendStaffInvitationMutation } from "../services";
+import { useToast } from "@/hooks/use-toast";
+import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import type { Staff } from "../types";
 import { CreateStaffModal } from "./create-staff-modal";
 import { ChangeRoleModal } from "./change-role-modal";
@@ -117,6 +119,8 @@ const staffColumns: ColumnDef<Staff>[] = [
 ];
 
 export function StaffPage() {
+  const { showSuccess, showError } = useToast();
+  const resendInvitation = useResendStaffInvitationMutation();
   const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false);
   const [selectedStaff, setSelectedStaff] = React.useState<Staff | null>(null);
   const [isChangeRoleOpen, setIsChangeRoleOpen] = React.useState(false);
@@ -175,6 +179,22 @@ export function StaffPage() {
     setIsChangeRoleOpen(true);
   };
 
+  const handleResendInvitation = async (staffMember: Staff) => {
+    try {
+      const result = await resendInvitation.mutateAsync(staffMember.id);
+      if (result.emailSent) {
+        showSuccess("Invitation sent", result.message);
+      } else {
+        showError("Invitation not sent", result.message);
+      }
+    } catch (error) {
+      showError(
+        "Couldn't resend invitation",
+        getApiErrorMessage(error, "Please try again."),
+      );
+    }
+  };
+
   const handleAssignLocations = (staffMember: Staff) => {
     setSelectedStaff(staffMember);
     setIsAssignLocationsOpen(true);
@@ -224,6 +244,14 @@ export function StaffPage() {
               >
                 Assign Locations
               </DropdownMenuItem>
+              {staffMember.user?.status === "pending" ? (
+                <DropdownMenuItem
+                  disabled={resendInvitation.isPending}
+                  onClick={() => void handleResendInvitation(staffMember)}
+                >
+                  Resend invitation
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         );

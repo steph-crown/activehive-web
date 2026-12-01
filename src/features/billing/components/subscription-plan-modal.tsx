@@ -345,7 +345,7 @@ export const SubscriptionPlanModal: FC<
         return;
       }
 
-      // No payment needed (trial start or downgrade) — show success.
+      // No payment needed (trial start or a trial plan swap) — show success.
       onOpenChange(false);
       if (!subscription?.subscription?.id) {
         showSuccess(
@@ -359,6 +359,7 @@ export const SubscriptionPlanModal: FC<
       }
     } catch (err) {
       showError("Error", getApiErrorMessage(err, "Failed to update subscription plan."));
+      // 400s explain why (same plan, or a downgrade before the period ends).
     } finally {
       setSelectingPlanId(null);
     }
@@ -487,7 +488,7 @@ export const SubscriptionPlanModal: FC<
               </dl>
               <p className="text-muted-foreground text-sm">
                 {subscription?.subscription?.id
-                  ? "If a payment is needed you'll go to Paystack. Otherwise the change applies immediately and your billing period may restart."
+                  ? "Upgrades are paid at Paystack first, and the new plan applies once the payment succeeds. Moving to a cheaper plan is only possible after your current period ends."
                   : "If a payment is needed you'll go to Paystack to complete it."}
               </p>
               <div className="space-y-1.5">

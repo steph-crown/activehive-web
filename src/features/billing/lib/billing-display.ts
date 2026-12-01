@@ -58,6 +58,17 @@ export const isPendingCancellation = (
     data?.subscription?.cancellationDate && !data.subscription.autoRenew,
   );
 
+/** "Active" while the paid period still runs, but it won't renew. */
+export function getSubscriptionStatusLabel(
+  data: MySubscriptionResponse | null | undefined,
+): string {
+  const status = data?.subscription?.status ?? "";
+  if (isPendingCancellation(data) && status.toLowerCase() !== "cancelled") {
+    return `${status} · cancels at period end`;
+  }
+  return status;
+}
+
 /**
  * Nothing is due after a cancellation. During a trial the first payment falls
  * due when the trial ends, not a period later as the stored date suggests.

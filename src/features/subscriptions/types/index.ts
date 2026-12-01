@@ -55,6 +55,10 @@ export type Subscription = {
   updatedAt: string;
   daysRemaining: number;
   isExpiringSoon: boolean;
+  /** Renew / change plan only: the checkout the member has to pay. */
+  paymentUrl?: string;
+  paymentReference?: string;
+  message?: string;
 };
 
 export type SubscriptionsResponse = {

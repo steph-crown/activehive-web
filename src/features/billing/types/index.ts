@@ -107,6 +107,17 @@ export interface CancelSubscriptionPayload {
   note?: string;
 }
 
+/** PATCH /api/admin/subscription-plans/cancel: the saved subscription. */
+export interface CancelSubscriptionResponse {
+  id: string;
+  /** Stays "active" or "trial" until the paid period ends when time remains. */
+  status: string;
+  autoRenew: boolean;
+  isTrial?: boolean;
+  trialEndDate?: string | null;
+  subscriptionEndDate?: string | null;
+}
+
 export interface SubscribeResponse {
   subscription: { id: string; status: string; isTrial: boolean };
   paymentUrl: string | null;

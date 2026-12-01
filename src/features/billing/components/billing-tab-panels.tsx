@@ -8,6 +8,7 @@ import {
   formatBillingDateTime,
   formatPlanPrice,
   getNextPaymentLabel,
+  getSubscriptionStatusLabel,
   getSubscriptionStatusBadgeVariant,
 } from "../lib/billing-display";
 import type { MySubscriptionResponse } from "../types";
@@ -58,7 +59,7 @@ export function BillingTabPanels({ data }: BillingTabPanelsProps) {
                   variant={getSubscriptionStatusBadgeVariant(sub.status)}
                   className="capitalize"
                 >
-                  {sub.status}
+                  {getSubscriptionStatusLabel(data)}
                 </Badge>
               </div>
               <div className="flex items-center justify-between gap-4">

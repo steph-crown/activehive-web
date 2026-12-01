@@ -6,10 +6,14 @@ import type {
   GymMemberDetail,
   GymMemberDetailApiResponse,
   MemberSubscription,
+  MemberSuspensionResponse,
   ResendInvitationResponse,
+  UpdateMemberPayload,
+  UpdateMemberResponse,
 } from "../types";
 
 const membersPath = "/api/gym-owner/dashboard/members/with-payment";
+const memberActionsPath = "/api/gym-owner/dashboard/members";
 const subscriptionsMembersPath = "/api/gym-owner/subscriptions/members";
 
 export const membersApi = {
@@ -31,6 +35,23 @@ export const membersApi = {
     payload: CreateMemberPayload
   ): Promise<CreateMemberResponse> =>
     apiClient.post<CreateMemberResponse>(membersPath, payload),
+  updateMember: (
+    memberId: string,
+    payload: UpdateMemberPayload,
+  ): Promise<UpdateMemberResponse> =>
+    apiClient.patch<UpdateMemberResponse>(`${memberActionsPath}/${memberId}`, payload),
+  suspendMember: (
+    memberId: string,
+    reason?: string,
+  ): Promise<MemberSuspensionResponse> =>
+    apiClient.post<MemberSuspensionResponse>(
+      `${memberActionsPath}/${memberId}/suspend`,
+      reason ? { reason } : {},
+    ),
+  reactivateMember: (memberId: string): Promise<MemberSuspensionResponse> =>
+    apiClient.post<MemberSuspensionResponse>(
+      `${memberActionsPath}/${memberId}/reactivate`,
+    ),
   resendInvitation: (memberId: string): Promise<ResendInvitationResponse> =>
     apiClient.post<ResendInvitationResponse>(
       "/api/gym-owner/dashboard/members/resend-invitation",

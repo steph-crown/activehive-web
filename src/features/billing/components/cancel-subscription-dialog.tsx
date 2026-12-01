@@ -29,6 +29,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
+import { formatBillingDate } from "../lib/billing-display";
 import { useCancelSubscriptionMutation } from "../services";
 import type { CancellationReason } from "../types";
 
@@ -73,8 +74,19 @@ export function CancelSubscriptionDialog({
 
   const onSubmit = async ({ reason, note }: Values) => {
     try {
-      await cancel({ reason, note: note.trim() || undefined });
-      showSuccess("Subscription cancelled", "You won't be billed again.");
+      const result = await cancel({ reason, note: note.trim() || undefined });
+      const stillRunning = ["active", "trial"].includes(
+        String(result?.status ?? "").toLowerCase(),
+      );
+      const accessEnd = result?.isTrial
+        ? result.trialEndDate
+        : result?.subscriptionEndDate;
+      showSuccess(
+        stillRunning ? "Auto-renew turned off" : "Subscription cancelled",
+        stillRunning
+          ? `You keep access${accessEnd ? ` until ${formatBillingDate(accessEnd)}` : " until the end of your paid period"}. You won't be billed again.`
+          : "You won't be billed again.",
+      );
       onOpenChange(false);
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Failed to cancel subscription."));
@@ -87,9 +99,10 @@ export function CancelSubscriptionDialog({
         <DialogHeader>
           <DialogTitle>Cancel subscription?</DialogTitle>
           <DialogDescription>
-            Any period you've already paid for, or an unfinished trial, stays
-            usable until it ends. A plan with no end date is cancelled
-            immediately.
+            Cancelling turns auto-renew off. A paid subscription stays active
+            until the end of the period you've paid for, and an unfinished
+            trial runs to its end date. Only a subscription with no paid time
+            left is cancelled immediately.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>

@@ -10,11 +10,13 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
+import { PERMISSIONS } from "@/features/access/lib/permissions";
 import { useAccess } from "@/features/access/hooks/use-access";
 import { useMemberByIdQuery } from "../services";
 import type { GymMemberDetail } from "../types";
 import { MemberDetailTabPanels } from "./member-detail-tab-panels";
 import { useResendInvitation } from "./use-resend-invitation";
+import { useMemberSuspension } from "./use-member-suspension";
 
 function dash(v: string | null | undefined): string {
   if (v == null) return "—";
@@ -90,8 +92,11 @@ const TAB_ITEMS = [
 
 export function MemberDetailsPage() {
   const navigate = useNavigate();
-  const { isOwner } = useAccess();
+  const { isOwner, can } = useAccess();
+  const canEdit = can(PERMISSIONS.membersEdit);
+  const canSuspend = can(PERMISSIONS.membersSuspend);
   const resendInvitation = useResendInvitation();
+  const suspension = useMemberSuspension();
   const { id } = useParams<{ id: string }>();
   const { data: detail, isLoading, isError, error } = useMemberByIdQuery(id);
 
@@ -118,9 +123,10 @@ export function MemberDetailsPage() {
                 : "Member details, membership, and activity"}
             </p>
           </div>
-          {isOwner ? (
+          {isOwner || canEdit || canSuspend ? (
             <div className="flex items-center gap-2">
-              {detail?.memberAccountStatus?.trim().toLowerCase() === "pending" ? (
+              {isOwner &&
+              detail?.memberAccountStatus?.trim().toLowerCase() === "pending" ? (
                 <Button
                   variant="outline"
                   loading={resendInvitation.isPending}
@@ -130,12 +136,37 @@ export function MemberDetailsPage() {
                   Resend invite
                 </Button>
               ) : null}
-              <Button
-                onClick={() => id && navigate(`/dashboard/members/${id}/edit`)}
-                disabled={!id}
-              >
-                Edit member
-              </Button>
+              {!canSuspend ? null : detail?.isSuspended ? (
+                <Button
+                  variant="outline"
+                  loading={suspension.isPending}
+                  onClick={() =>
+                    id && void suspension.reactivate(id, displayFullName(detail))
+                  }
+                  disabled={!id}
+                >
+                  Reactivate
+                </Button>
+              ) : detail ? (
+                <Button
+                  variant="outline"
+                  className="text-destructive"
+                  onClick={() =>
+                    id && suspension.suspend(id, displayFullName(detail))
+                  }
+                  disabled={!id}
+                >
+                  Suspend
+                </Button>
+              ) : null}
+              {canEdit ? (
+                <Button
+                  onClick={() => id && navigate(`/dashboard/members/${id}/edit`)}
+                  disabled={!id}
+                >
+                  Edit member
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -197,11 +228,22 @@ export function MemberDetailsPage() {
                     <p className="text-xs font-semibold text-foreground">
                       Account status
                     </p>
-                    {detail.memberAccountStatus?.trim() ? (
-                      <AccountStatusBadge status={detail.memberAccountStatus} />
-                    ) : (
-                      <p className="text-sm text-muted-foreground">—</p>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {detail.memberAccountStatus?.trim() ? (
+                        <AccountStatusBadge status={detail.memberAccountStatus} />
+                      ) : detail.isSuspended ? null : (
+                        <p className="text-sm text-muted-foreground">—</p>
+                      )}
+                      {detail.isSuspended ? (
+                        <Badge
+                          variant="outline"
+                          className="border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/10 w-fit font-medium"
+                          title={detail.suspensionReason ?? undefined}
+                        >
+                          Suspended
+                        </Badge>
+                      ) : null}
+                    </div>
                   </div>
                   <LabeledRow
                     label="Location"
@@ -256,6 +298,7 @@ export function MemberDetailsPage() {
         )}
       </div>
       {resendInvitation.dialog}
+      {suspension.dialog}
     </DashboardLayout>
   );
 }

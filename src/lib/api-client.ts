@@ -36,6 +36,30 @@ axiosInstance.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+/** Fired when the API refuses an owner because of their account or plan state. */
+export const ACCESS_BLOCKED_EVENT = "activehive:access-blocked";
+export type AccessBlockedKind = "unapproved" | "subscription";
+
+/**
+ * Gym owners who are not approved, or have no running subscription, get a 403
+ * on nearly every route. Those messages are fixed API copy, so they tell the
+ * two cases apart from an ordinary permission failure.
+ */
+const classifyAccessBlock = (error: AxiosError): AccessBlockedKind | null => {
+  if (error.response?.status !== 403) return null;
+  const raw = (error.response.data as { message?: string | string[] } | undefined)
+    ?.message;
+  const message = (Array.isArray(raw) ? raw[0] : raw)?.toLowerCase() ?? "";
+  if (message.includes("application has not been approved")) return "unapproved";
+  if (
+    message.includes("do not have a subscription") ||
+    message.includes("subscription has expired")
+  ) {
+    return "subscription";
+  }
+  return null;
+};
+
 let refreshInFlight: Promise<boolean> | null = null;
 
 const rotateTokens = async (failedToken: string): Promise<boolean> => {
@@ -89,6 +113,13 @@ const handleApiErrorResponse = async (error: AxiosError) => {
     error.response?.status === 401 &&
     Boolean(sentToken) &&
     !config?.url?.startsWith("/api/auth/");
+
+  const blocked = sentToken ? classifyAccessBlock(error) : null;
+  if (blocked) {
+    window.dispatchEvent(
+      new CustomEvent<AccessBlockedKind>(ACCESS_BLOCKED_EVENT, { detail: blocked }),
+    );
+  }
 
   if (!isSessionExpiry || !config) {
     return Promise.reject(error);

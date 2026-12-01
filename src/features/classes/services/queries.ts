@@ -324,3 +324,23 @@ export const useEndRecurrenceMutation = (classId: string) =>
   useClassChange((payload: { lastDate?: string; reason?: string }) =>
     classesApi.endRecurrence(classId, payload),
   );
+
+export const useCancelBookingMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, reason }: { bookingId: string; reason?: string }) =>
+      classAttendanceApi.cancelBooking(bookingId, reason),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: classAttendanceQueryKeys.all }),
+  });
+};
+
+export const usePromoteWaitlistMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (waitlistId: string) =>
+      classAttendanceApi.promoteFromWaitlist(waitlistId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: classAttendanceQueryKeys.all }),
+  });
+};

@@ -4,6 +4,7 @@ import type {
   CreateMemberPayload,
   GymMemberDetail,
   MemberSubscription,
+  UpdateMemberPayload,
 } from "../types";
 
 export const membersQueryKeys = {
@@ -49,3 +50,37 @@ export const useResendInvitationMutation = () =>
   useMutation({
     mutationFn: (memberId: string) => membersApi.resendInvitation(memberId),
   });
+
+export const useUpdateMemberMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      memberId,
+      payload,
+    }: {
+      memberId: string;
+      payload: UpdateMemberPayload;
+    }) => membersApi.updateMember(memberId, payload),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: membersQueryKeys.all }),
+  });
+};
+
+export const useSuspendMemberMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memberId, reason }: { memberId: string; reason?: string }) =>
+      membersApi.suspendMember(memberId, reason),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: membersQueryKeys.all }),
+  });
+};
+
+export const useReactivateMemberMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (memberId: string) => membersApi.reactivateMember(memberId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: membersQueryKeys.all }),
+  });
+};

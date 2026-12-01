@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isAxiosError } from "axios";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
@@ -31,6 +32,7 @@ export function SignupForm({
   const { showSuccess, showError } = useToast();
   const { mutateAsync: register, isPending } = useOwnerStepOneMutation();
   const setSession = useGymOwnerRegistrationStore((state) => state.setSession);
+  const [existingAccountMessage, setExistingAccountMessage] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
@@ -47,6 +49,7 @@ export function SignupForm({
   });
 
   const onSubmit = async (data: SignupFormValues) => {
+    setExistingAccountMessage(null);
     try {
       const response = await register({
         gymName: data.gymName,
@@ -71,7 +74,12 @@ export function SignupForm({
       navigate("/otp");
       form.reset();
     } catch (error) {
-      showError("Error", getApiErrorMessage(error, "Unable to create account. Try again."));
+      const message = getApiErrorMessage(error, "Unable to create account. Try again.");
+      // 409: an account already uses this email, so the owner should sign in.
+      if (isAxiosError(error) && error.response?.status === 409) {
+        setExistingAccountMessage(message);
+      }
+      showError("Error", message);
     }
   };
 
@@ -91,6 +99,20 @@ export function SignupForm({
         </div>
 
         <div className="grid gap-6">
+          {existingAccountMessage ? (
+            <div
+              role="alert"
+              className="border-destructive/30 bg-destructive/5 rounded-md border p-3 text-sm"
+            >
+              <p className="text-destructive font-medium">{existingAccountMessage}</p>
+              <Link
+                to="/login"
+                className="mt-1 inline-block font-medium underline underline-offset-4"
+              >
+                Go to sign in
+              </Link>
+            </div>
+          ) : null}
           <FormField
             control={form.control}
             name="gymName"

@@ -185,6 +185,9 @@ export type GymMemberDetail = {
   status: string;
   /** User account status from the member root (e.g. pending). */
   memberAccountStatus?: string;
+  /** This gym has suspended the member. */
+  isSuspended?: boolean;
+  suspensionReason?: string | null;
   /** Every membership at this gym, latest end date first. */
   memberships?: GymMemberMembershipApi[];
   price?: number;
@@ -245,6 +248,9 @@ export type GymMemberDetailApiResponse = {
   createdAt: string;
   updatedAt: string;
   memberships: GymMemberMembershipApi[];
+  /** True when this gym has suspended the member (check-in and booking blocked). */
+  isSuspended?: boolean;
+  suspensions?: { gymId: string; reason: string | null; suspendedAt: string }[];
   /** Raw visit records; prefer `attendance` for the Attendance tab when present. */
   checkIns?: GymMemberCheckInApi[];
   attendance?: GymMemberAttendanceApi[];
@@ -299,4 +305,23 @@ export type ResendInvitationResponse = {
     expiresAt: string;
     emailSent: boolean;
   };
+};
+
+/** PATCH /api/gym-owner/dashboard/members/:id — omitted fields stay unchanged; null clears phone/dob. */
+export type UpdateMemberPayload = {
+  firstName?: string;
+  lastName?: string;
+  phoneNumber?: string | null;
+  dateOfBirth?: string | null;
+};
+
+export type UpdateMemberResponse = {
+  message: string;
+};
+
+/** POST .../members/:id/suspend and /reactivate */
+export type MemberSuspensionResponse = {
+  message: string;
+  memberId: string;
+  isSuspended: boolean;
 };

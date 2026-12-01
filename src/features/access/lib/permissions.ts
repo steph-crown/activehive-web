@@ -7,15 +7,22 @@ export type AccessRequirement =
   | readonly string[];
 
 /**
- * The API currently checks `checkins.*` while the seeded permissions are
- * `check-in.*`, so either spelling grants access in the UI.
+ * Routes check one spelling of a code and the seeds create another
+ * (`checkins.*` / `check-in.*`, `subscriptions.update` / `update-status`).
+ * The API treats them as the same permission and GET /api/profile/permissions
+ * returns every spelling, but listing both here keeps the UI correct either way.
  */
 export const PERMISSIONS = {
   membersView: ["members.view"],
+  membersEdit: ["members.edit"],
+  membersSuspend: ["members.suspend"],
   subscriptionsView: ["subscriptions.view"],
-  subscriptionsUpdate: ["subscriptions.update"],
+  subscriptionsUpdate: ["subscriptions.update", "subscriptions.update-status"],
   subscriptionsCancel: ["subscriptions.cancel"],
-  subscriptionsChangePlan: ["subscriptions.change_plan"],
+  subscriptionsChangePlan: [
+    "subscriptions.change_plan",
+    "subscriptions.change-plan",
+  ],
   checkInsView: ["checkins.view", "check-in.view"],
   checkInsCreate: ["checkins.create", "check-in.create"],
 } as const;
@@ -30,7 +37,7 @@ const ROUTE_ACCESS: Array<[RegExp, AccessRequirement]> = [
   [/^\/dashboard\/announcements\/?$/, "owner"],
   [/^\/dashboard\/terms\/?$/, "owner"],
   [/^\/dashboard\/members\/new\/?$/, "owner"],
-  [/^\/dashboard\/members\/[^/]+\/edit\/?$/, "owner"],
+  [/^\/dashboard\/members\/[^/]+\/edit\/?$/, PERMISSIONS.membersEdit],
   [/^\/dashboard\/members(\/[^/]+)?\/?$/, PERMISSIONS.membersView],
   [/^\/dashboard\/subscriptions(\/[^/]+)?\/?$/, PERMISSIONS.subscriptionsView],
   [/^\/dashboard\/check-in\/?$/, PERMISSIONS.checkInsView],

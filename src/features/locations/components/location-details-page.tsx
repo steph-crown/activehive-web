@@ -279,7 +279,7 @@ export function LocationDetailsPage() {
                     ["Account Type", locationData.paymentAccount.accountType],
                     [
                       "Account Number",
-                      `****${locationData.paymentAccount.accountNumber.slice(-4)}`,
+                      `****${String(locationData.paymentAccount.accountNumber).slice(-4)}`,
                     ],
                   ].map(([label, value]) => (
                     <div key={label} className="bg-card rounded-md border p-4">

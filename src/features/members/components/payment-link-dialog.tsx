@@ -14,9 +14,13 @@ import { useToast } from "@/hooks/use-toast";
 export function PaymentLinkDialog({
   url,
   onClose,
+  title = "Member created: payment pending",
+  description = "The member was emailed this payment link. You can also share it yourself.",
 }: {
   url: string | null;
   onClose: () => void;
+  title?: string;
+  description?: string;
 }) {
   const { showSuccess, showError } = useToast();
 
@@ -33,11 +37,8 @@ export function PaymentLinkDialog({
     <Dialog open={Boolean(url)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Member created: payment pending</DialogTitle>
-          <DialogDescription>
-            The member was emailed this payment link. You can also share it
-            yourself.
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <Input
           readOnly
@@ -49,6 +50,13 @@ export function PaymentLinkDialog({
           <Button variant="outline" onClick={() => void copy()}>
             Copy link
           </Button>
+          {url ? (
+            <Button variant="outline" asChild>
+              <a href={url} target="_blank" rel="noopener noreferrer">
+                Open link
+              </a>
+            </Button>
+          ) : null}
           <Button onClick={onClose}>Done</Button>
         </DialogFooter>
       </DialogContent>

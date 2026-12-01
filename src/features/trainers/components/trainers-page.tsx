@@ -20,7 +20,9 @@ import {
   trainerSpecialtyTags,
   trainerStatusVariant,
 } from "../lib/trainer-display";
-import { useTrainersQuery } from "../services";
+import { useResendTrainerInvitationMutation, useTrainersQuery } from "../services";
+import { useToast } from "@/hooks/use-toast";
+import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import type { TrainerListItem } from "../types";
 import { TrainerFormDialog } from "./trainer-form-dialog";
 import { IconPlus } from "@tabler/icons-react";
@@ -57,6 +59,23 @@ function TrainersGridSkeleton({ count = 6 }: { count?: number }) {
 }
 
 export function TrainersPage() {
+  const { showSuccess, showError } = useToast();
+  const resendInvitation = useResendTrainerInvitationMutation();
+  const handleResendInvitation = async (trainer: TrainerListItem) => {
+    try {
+      const result = await resendInvitation.mutateAsync(trainer.id);
+      if (result.emailSent) {
+        showSuccess("Invitation sent", result.message);
+      } else {
+        showError("Invitation not sent", result.message);
+      }
+    } catch (error) {
+      showError(
+        "Couldn't resend invitation",
+        getApiErrorMessage(error, "Please try again."),
+      );
+    }
+  };
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
   const [searchQuery, setSearchQuery] = React.useState("");
   const [localLocationFilter, setLocationFilter] = React.useState("all");
@@ -297,6 +316,16 @@ export function TrainersPage() {
             >
               Close
             </Button>
+            {selectedTrainer?.status.toLowerCase() === "pending" ? (
+              <Button
+                type="button"
+                variant="outline"
+                loading={resendInvitation.isPending}
+                onClick={() => void handleResendInvitation(selectedTrainer)}
+              >
+                Resend invitation
+              </Button>
+            ) : null}
             <Button type="button" onClick={() => openForm(selectedTrainer)}>
               Edit trainer
             </Button>

@@ -19,7 +19,9 @@ import { DashboardLayout } from "@/features/dashboard/components/dashboard-layou
 import { useToast } from "@/hooks/use-toast";
 import { toDateKey } from "@/lib/display-datetime";
 import { addMemberSchema } from "../lib/add-member-schema";
-import { useMemberByIdQuery } from "../services";
+import { getApiErrorMessage } from "@/lib/get-api-error-message";
+import { useMemberByIdQuery, useUpdateMemberMutation } from "../services";
+import type { UpdateMemberPayload } from "../types";
 
 const editMemberSchema = addMemberSchema.pick([
   "firstName",
@@ -41,7 +43,8 @@ const EDITABLE_FIELDS = [
 export function EditMemberPage() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
-  const { showInfo } = useToast();
+  const { showSuccess, showError } = useToast();
+  const updateMember = useUpdateMemberMutation();
   const { data: detail, isLoading, isError, error, refetch } =
     useMemberByIdQuery(id);
 
@@ -68,11 +71,39 @@ export function EditMemberPage() {
     });
   }, [detail, form]);
 
-  const onSubmit = () => {
-    showInfo(
-      "Not available yet",
-      "Member updates aren't available yet. Your changes were not saved.",
-    );
+  const onSubmit = async (values: EditMemberValues) => {
+    const member = detail?.member;
+    if (!member || !id) return;
+
+    // Send only what changed. Emptying phone or birth date clears it.
+    const payload: UpdateMemberPayload = {};
+    const firstName = values.firstName.trim();
+    const lastName = values.lastName.trim();
+    const phoneNumber = values.phoneNumber.trim();
+    const dateOfBirth = values.dateOfBirth;
+    const initialDob = member.dateOfBirth ? member.dateOfBirth.slice(0, 10) : "";
+    if (firstName !== (member.firstName ?? "")) payload.firstName = firstName;
+    if (lastName !== (member.lastName ?? "")) payload.lastName = lastName;
+    if (phoneNumber !== (member.phoneNumber ?? "")) {
+      payload.phoneNumber = phoneNumber || null;
+    }
+    if (dateOfBirth !== initialDob) payload.dateOfBirth = dateOfBirth || null;
+
+    if (Object.keys(payload).length === 0) {
+      navigate(`/dashboard/members/${id}`);
+      return;
+    }
+
+    try {
+      await updateMember.mutateAsync({ memberId: id, payload });
+      showSuccess("Member updated", "The member's details were saved.");
+      navigate(`/dashboard/members/${id}`);
+    } catch (error) {
+      showError(
+        "Couldn't update member",
+        getApiErrorMessage(error, "Please try again."),
+      );
+    }
   };
 
   return (
@@ -150,8 +181,7 @@ export function EditMemberPage() {
                     />
                   </div>
                   <p className="text-muted-foreground text-sm">
-                    Member updates aren't available yet. Changes made here
-                    won't be saved.
+                    The email address can only be changed by the member.
                   </p>
                 </div>
 
@@ -163,7 +193,9 @@ export function EditMemberPage() {
                   >
                     Cancel
                   </Button>
-                  <Button type="submit">Save changes</Button>
+                  <Button type="submit" loading={updateMember.isPending}>
+                    Save changes
+                  </Button>
                 </div>
               </form>
             </Form>

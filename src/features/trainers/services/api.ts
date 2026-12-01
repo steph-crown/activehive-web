@@ -2,6 +2,7 @@ import { apiClient } from "@/lib/api-client";
 import type {
   AssignTrainerToMemberPayload,
   CreateTrainerPayload,
+  ResendInvitationResult,
   TrainerAssignment,
   TrainerAssignmentsListParams,
   TrainerListItem,
@@ -43,6 +44,9 @@ export const trainersApi = {
 
   update: (id: string, payload: UpdateTrainerPayload): Promise<unknown> =>
     apiClient.put<unknown>(`${trainersPath}/${id}`, payload),
+
+  resendInvitation: (id: string): Promise<ResendInvitationResult> =>
+    apiClient.post<ResendInvitationResult>(`${trainersPath}/${id}/resend-invitation`),
 
   addLocations: (id: string, locationIds: string[]): Promise<unknown> =>
     apiClient.post<unknown>(`${trainersPath}/${id}/locations`, { locationIds }),

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { IconDownload } from "@tabler/icons-react";
 
 import { QueryError } from "@/components/molecules/query-error";
+import { ReasonDialog } from "@/components/molecules/reason-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,8 +10,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { downloadBlobFile } from "@/lib/download-blob-file";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
-import { classAttendanceApi, useSessionRosterQuery } from "../services";
-import type { SessionRosterMember } from "../types";
+import {
+  classAttendanceApi,
+  useCancelBookingMutation,
+  usePromoteWaitlistMutation,
+  useSessionRosterQuery,
+} from "../services";
+import type { SessionRosterBooking, SessionRosterMember } from "../types";
 
 function memberLabel(member?: SessionRosterMember | null): string {
   const name = `${member?.firstName ?? ""} ${member?.lastName ?? ""}`.trim();
@@ -21,11 +27,37 @@ function statusLabel(status: string): string {
   return status.replace(/_/g, " ");
 }
 
-/** Read-only roster for one session: booked members, waitlist and seat counts. */
+/** Roster for one session: booked members, waitlist and seat counts. */
 export function SessionRosterCard({ sessionId }: { sessionId: string }) {
   const roster = useSessionRosterQuery(sessionId);
-  const { showError } = useToast();
+  const { showError, showSuccess } = useToast();
   const [exporting, setExporting] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<SessionRosterBooking | null>(null);
+  const cancelBooking = useCancelBookingMutation();
+  const promote = usePromoteWaitlistMutation();
+
+  const confirmCancel = async (reason: string | undefined) => {
+    if (!cancelTarget) return;
+    try {
+      const result = await cancelBooking.mutateAsync({
+        bookingId: cancelTarget.id,
+        reason,
+      });
+      showSuccess("Booking cancelled", result.message || "The member has been notified.");
+      setCancelTarget(null);
+    } catch (error) {
+      showError("Couldn't cancel booking", getApiErrorMessage(error, "Please try again."));
+    }
+  };
+
+  const promoteEntry = async (waitlistId: string) => {
+    try {
+      const result = await promote.mutateAsync(waitlistId);
+      showSuccess("Member promoted", result.message || "The member is now booked.");
+    } catch (error) {
+      showError("Couldn't promote member", getApiErrorMessage(error, "Please try again."));
+    }
+  };
 
   const handleExport = async () => {
     setExporting(true);
@@ -104,12 +136,24 @@ export function SessionRosterCard({ sessionId }: { sessionId: string }) {
                       <p className="text-muted-foreground truncate text-xs">{b.member.email}</p>
                     ) : null}
                   </div>
-                  <Badge
-                    variant={b.status === "cancelled" || b.status === "no_show" ? "destructive" : "secondary"}
-                    className="capitalize"
-                  >
-                    {statusLabel(b.status)}
-                  </Badge>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge
+                      variant={b.status === "cancelled" || b.status === "no_show" ? "destructive" : "secondary"}
+                      className="capitalize"
+                    >
+                      {statusLabel(b.status)}
+                    </Badge>
+                    {b.status === "booked" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCancelTarget(b)}
+                      >
+                        Cancel booking
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -132,15 +176,41 @@ export function SessionRosterCard({ sessionId }: { sessionId: string }) {
                       <p className="text-muted-foreground truncate text-xs">{w.member.email}</p>
                     ) : null}
                   </div>
-                  <Badge variant="secondary" className="capitalize">
-                    {statusLabel(w.status)}
-                  </Badge>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge variant="secondary" className="capitalize">
+                      {statusLabel(w.status)}
+                    </Badge>
+                    {w.status === "waiting" || w.status === "notified" || w.status === "offered" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        loading={promote.isPending && promote.variables === w.id}
+                        disabled={promote.isPending}
+                        onClick={() => void promoteEntry(w.id)}
+                      >
+                        Promote
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>
           )}
         </section>
       </CardContent>
+      <ReasonDialog
+        open={cancelTarget !== null}
+        title="Cancel this booking?"
+        description={`${memberLabel(cancelTarget?.member)} will be told their booking was cancelled, and the seat is offered to the waitlist. This only works for sessions that haven't started.`}
+        confirmLabel="Cancel booking"
+        cancelLabel="Keep booking"
+        reasonLabel="Reason shown to the member (optional)"
+        destructive
+        loading={cancelBooking.isPending}
+        onConfirm={(reason) => void confirmCancel(reason)}
+        onClose={() => setCancelTarget(null)}
+      />
     </Card>
   );
 }

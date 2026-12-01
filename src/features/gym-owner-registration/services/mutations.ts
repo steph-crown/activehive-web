@@ -51,3 +51,8 @@ export const useCompleteRegistrationMutation = () =>
     mutationFn: (payload: CompleteRegistrationPayload) =>
       gymOwnerRegistrationApi.stepSix(payload),
   });
+
+export const useResubmitApplicationMutation = () =>
+  useMutation({
+    mutationFn: (sessionId: string) => gymOwnerRegistrationApi.resubmit(sessionId),
+  });

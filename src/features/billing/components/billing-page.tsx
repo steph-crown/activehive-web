@@ -1,6 +1,7 @@
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,62 +11,89 @@ import { DashboardLayout } from "@/features/dashboard/components/dashboard-layou
 import { useToast } from "@/hooks/use-toast";
 import {
   formatBillingDate,
-  formatMonthlyPriceNgn,
+  formatPlanPrice,
+  getNextPaymentLabel,
+  isPendingCancellation,
 } from "../lib/billing-display";
-import {
-  useCancelSubscriptionMutation,
-  useMySubscriptionQuery,
-} from "../services";
+import { billingQueryKeys, useMySubscriptionQuery } from "../services";
+import { PaymentStatusBanner } from "@/features/payments/components/payment-status-banner";
+import { usePaymentVerification } from "@/features/payments/services/verify";
+import { CancelSubscriptionDialog } from "./cancel-subscription-dialog";
 import { BillingTabPanels } from "./billing-tab-panels";
 import { SubscriptionPlanModal } from "./subscription-plan-modal";
 
 const TAB_ITEMS = [
   { value: "overview", label: "Overview" },
   { value: "plan-dates", label: "Plan & dates" },
-  // { value: "organization", label: "Organization" },
 ] as const;
 
 export function BillingPage() {
   const navigate = useNavigate();
-  const { showSuccess, showError } = useToast();
-  const { data, isLoading, error } = useMySubscriptionQuery();
-  const { mutateAsync: cancelSubscription, isPending: isCancelling } =
-    useCancelSubscriptionMutation();
+  const location = useLocation();
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { showError } = useToast();
+  const { data, isLoading, error, refetch } = useMySubscriptionQuery();
   const errorMessage = error
     ? getApiErrorMessage(error, "Failed to load subscription.")
     : null;
 
-  const hasActiveSub =
-    !!data &&
-    data.hasSubscription !== false &&
-    !!(data.isActive || data.isTrial);
+  // Paystack sends the owner back here with ?trxref=&reference=.
+  const reference =
+    searchParams.get("reference") ?? searchParams.get("trxref");
+  const [paymentReference] = useState(reference);
+  const verification = usePaymentVerification(paymentReference);
+  const isConfirmingPayment =
+    Boolean(paymentReference) &&
+    (verification.outcome === "checking" ||
+      verification.outcome === "pending" ||
+      verification.outcome === "error");
 
+  const hasActiveSub = Boolean(data?.isActive && data.subscription);
   const subscriptionData = hasActiveSub ? data : null;
+  const pendingCancellation = isPendingCancellation(subscriptionData);
 
   const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
   const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
 
+  // Once the check has run, refresh the subscription and drop the parameters so
+  // a reload doesn't repeat it. The banner keeps its own copy of the reference.
   useEffect(() => {
-    if (!isLoading && !errorMessage && !hasActiveSub) {
-      setIsPlanModalOpen(true);
+    if (!paymentReference || verification.outcome === "checking") return;
+    void queryClient.invalidateQueries({
+      queryKey: billingQueryKeys.mySubscription(),
+    });
+    if (verification.outcome === "success" && reference) {
+      setSearchParams({}, { replace: true });
     }
-  }, [isLoading, errorMessage, hasActiveSub]);
+  }, [
+    paymentReference,
+    reference,
+    verification.outcome,
+    queryClient,
+    setSearchParams,
+  ]);
 
-  const handleCancelConfirm = async () => {
-    try {
-      await cancelSubscription({});
-      showSuccess(
-        "Subscription cancelled",
-        "Your subscription has been cancelled.",
-      );
-      setIsCancelConfirmOpen(false);
-    } catch (err) {
-      showError(
-        "Error",
-        getApiErrorMessage(err, "Failed to cancel subscription."),
-      );
-    }
-  };
+  const redirectedHere = Boolean(
+    (location.state as { subscriptionRequired?: boolean } | null)
+      ?.subscriptionRequired,
+  );
+  useEffect(() => {
+    if (!redirectedHere) return;
+    showError(
+      "Subscription required",
+      "You need an active subscription to access that page.",
+    );
+    navigate(location.pathname, { replace: true, state: null });
+  }, [redirectedHere, showError, navigate, location.pathname]);
+
+  // Don't offer plans while a payment is still being confirmed, or the owner may
+  // pay twice.
+  const shouldOfferPlans =
+    !isLoading && !errorMessage && !hasActiveSub && !paymentReference;
+  useEffect(() => {
+    if (shouldOfferPlans) setIsPlanModalOpen(true);
+  }, [shouldOfferPlans]);
 
   return (
     <DashboardLayout>
@@ -81,13 +109,15 @@ export function BillingPage() {
           </div>
           {hasActiveSub && (
             <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                className="text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/5"
-                onClick={() => setIsCancelConfirmOpen(true)}
-              >
-                Cancel subscription
-              </Button>
+              {!pendingCancellation && (
+                <Button
+                  variant="outline"
+                  className="text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/5"
+                  onClick={() => setIsCancelConfirmOpen(true)}
+                >
+                  Cancel subscription
+                </Button>
+              )}
               <Button
                 variant="outline"
                 onClick={() => setIsPlanModalOpen(true)}
@@ -97,6 +127,32 @@ export function BillingPage() {
             </div>
           )}
         </div>
+
+        {paymentReference && (
+          <div className="px-4 lg:px-6">
+            <PaymentStatusBanner
+              outcome={verification.outcome}
+              error={verification.error}
+              onRetry={() => void verification.refetch()}
+            />
+          </div>
+        )}
+
+        {pendingCancellation && (
+          <div className="px-4 lg:px-6">
+            <p role="status" className="rounded-lg border p-4 text-sm">
+              Your subscription is cancelled. Access ends on{" "}
+              <span className="font-semibold">
+                {formatBillingDate(
+                  subscriptionData?.isTrial
+                    ? (subscriptionData.subscription?.trialEndDate ?? null)
+                    : (subscriptionData?.subscription?.subscriptionEndDate ?? null),
+                )}
+              </span>
+              .
+            </p>
+          </div>
+        )}
 
         {isLoading && (
           <div className="grid gap-4 px-4 lg:px-6 lg:grid-cols-2">
@@ -124,15 +180,15 @@ export function BillingPage() {
               <Button
                 variant="outline"
                 className="mt-4"
-                onClick={() => navigate("/dashboard")}
+                onClick={() => void refetch()}
               >
-                Back to dashboard
+                Try again
               </Button>
             </Card>
           </div>
         )}
 
-        {!isLoading && !errorMessage && !hasActiveSub && (
+        {!isLoading && !errorMessage && !hasActiveSub && !isConfirmingPayment && (
           <div className="px-4 lg:px-6">
             <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
               <h2 className="text-lg font-semibold">No active subscription</h2>
@@ -151,22 +207,6 @@ export function BillingPage() {
             <div className="grid gap-4 px-4 lg:px-6 lg:grid-cols-2">
               <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
                 <h2 className="text-lg font-semibold">Current subscription</h2>
-                {/* <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <Badge
-                    variant={getSubscriptionStatusBadgeVariant(
-                      subscriptionData.subscription?.status ?? "",
-                    )}
-                    className="capitalize"
-                  >
-                    {subscriptionData.subscription?.status || "—"}
-                  </Badge>
-                  {subscriptionData.isTrial && (
-                    <Badge variant="outline">Trial</Badge>
-                  )}
-                  {subscriptionData.isActive && !subscriptionData.isTrial && (
-                    <Badge variant="default">Active</Badge>
-                  )}
-                </div> */}
                 <div className="mt-4 space-y-3 text-sm">
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-muted-foreground">Plan</span>
@@ -177,10 +217,11 @@ export function BillingPage() {
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-4">
-                    <span className="text-muted-foreground">Monthly price</span>
+                    <span className="text-muted-foreground">Price</span>
                     <span className="text-right font-medium">
-                      {formatMonthlyPriceNgn(
+                      {formatPlanPrice(
                         subscriptionData.subscription?.monthlyPrice ?? null,
+                        subscriptionData.subscription?.platformPlan?.billingPeriod,
                       )}
                     </span>
                   </div>
@@ -193,9 +234,7 @@ export function BillingPage() {
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-muted-foreground">Next payment</span>
                     <span className="text-right font-medium">
-                      {formatBillingDate(
-                        subscriptionData.subscription?.nextPaymentDate ?? null,
-                      )}
+                      {getNextPaymentLabel(subscriptionData)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-4">
@@ -262,33 +301,10 @@ export function BillingPage() {
         subscription={subscriptionData ?? undefined}
       />
 
-      {isCancelConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <Card className="w-full max-w-sm rounded-xl p-6 shadow-xl">
-            <h2 className="text-lg font-semibold">Cancel subscription?</h2>
-            <p className="text-muted-foreground mt-2 text-sm">
-              Your access will continue until the end of your current billing
-              period, then stop. This action cannot be undone.
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => setIsCancelConfirmOpen(false)}
-                disabled={isCancelling}
-              >
-                Keep subscription
-              </Button>
-              <Button
-                variant="destructive"
-                loading={isCancelling}
-                onClick={() => void handleCancelConfirm()}
-              >
-                Cancel subscription
-              </Button>
-            </div>
-          </Card>
-        </div>
-      )}
+      <CancelSubscriptionDialog
+        open={isCancelConfirmOpen}
+        onOpenChange={setIsCancelConfirmOpen}
+      />
     </DashboardLayout>
   );
 }

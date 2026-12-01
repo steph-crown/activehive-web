@@ -19,8 +19,19 @@ function pickMembership(
   if (list.length === 0) return null;
   const bySubId = list.find((m) => m.id === routeParam);
   if (bySubId) return bySubId;
-  if (raw.id === routeParam) return list[0] ?? null;
-  return list[0] ?? null;
+  // The API doesn't order memberships: show the active one, else the latest.
+  const byLatestEnd = sortMemberships(list);
+  return (
+    byLatestEnd.find((m) => m.status.toLowerCase() === "active") ??
+    byLatestEnd[0]
+  );
+}
+
+function sortMemberships(
+  list: GymMemberDetailApiResponse["memberships"],
+): GymMemberDetailApiResponse["memberships"] {
+  const time = (iso: string) => new Date(iso).getTime() || 0;
+  return [...list].sort((a, b) => time(b.endDate) - time(a.endDate));
 }
 
 /** Prefer API `attendance` (stable columns for the Attendance tab). */
@@ -129,6 +140,7 @@ export function normalizeGymMemberDetail(
     daysRemaining,
     isExpiringSoon: daysRemaining >= 0 && daysRemaining <= 14,
     memberAccountStatus: raw.status,
+    memberships: sortMemberships(raw.memberships ?? []),
     emergencyContact: raw.emergencyContact,
     health: raw.health,
     fitnessGoals: raw.fitnessGoals,

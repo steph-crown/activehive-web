@@ -4,9 +4,9 @@ import type {
 } from "../types";
 
 function normalizeHhMm(value: string | undefined, fallback: string): string {
-  const s = value?.trim() ?? "";
-  if (/^\d{2}:\d{2}$/.test(s)) return s;
-  return fallback;
+  // The API also accepts "9:00" and may return seconds; keep the stored time.
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(value?.trim() ?? "");
+  return match ? `${match[1].padStart(2, "0")}:${match[2]}` : fallback;
 }
 
 /**

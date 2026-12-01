@@ -66,7 +66,7 @@ export type Staff = {
   roleId: string;
   department: string;
   hireDate: string;
-  status: "active" | "inactive" | "terminated" | string;
+  status: "active" | "inactive" | "suspended" | string;
   createdAt: string;
   updatedAt: string;
   user?: StaffListUser;

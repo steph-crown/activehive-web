@@ -25,9 +25,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { DatePicker } from "@/components/ui/date-picker";
+import { Textarea } from "@/components/ui/textarea";
+import { parseDateKey } from "@/lib/display-datetime";
 import { useToast } from "@/hooks/use-toast";
-import { useForm } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import * as React from "react";
@@ -42,25 +43,53 @@ import {
 import type {
   MembershipPlan,
   MembershipPlanWithPromoCodes,
-  UpdateMembershipPlanPayload,
 } from "../types";
+import { PLAN_DURATIONS, PLAN_DURATION_LABELS } from "../constants/durations";
+import { splitFeatures } from "../lib/plan-features";
+import { optionalCount, requiredNumber } from "../lib/plan-schema";
+import { NumberField } from "./number-field";
 import { useLocationsQuery } from "@/features/locations/services";
 
 // Update Plan Modal
 const updatePlanSchema = yup.object({
-  name: yup.string().optional(),
-  description: yup.string().optional(),
-  price: yup.number().optional().min(0),
-  duration: yup.string().optional(),
-  features: yup.array().of(yup.string()).optional(),
-  isActive: yup.boolean().optional(),
-  gracePeriodDays: yup.number().optional().min(0),
-  hasTrialPeriod: yup.boolean().optional(),
-  trialPeriodDays: yup.number().nullable().optional(),
-  classesPerWeek: yup.number().nullable().optional(),
+  name: yup.string().trim().required("Plan name is required"),
+  description: yup.string().trim().required("Description is required"),
+  price: requiredNumber("Price").positive("Price must be positive"),
+  duration: yup.string().required("Duration is required"),
+  featuresText: yup
+    .string()
+    .defined()
+    .test(
+      "has-feature",
+      "At least one benefit is required",
+      (value) => splitFeatures(value).length > 0,
+    ),
+  isActive: yup.boolean().required(),
+  gracePeriodDays: requiredNumber("Grace period")
+    .integer("Use whole days")
+    .min(0, "Grace period cannot be negative"),
+  hasTrialPeriod: yup.boolean().required(),
+  trialPeriodDays: optionalCount("Trial period").when("hasTrialPeriod", {
+    is: true,
+    then: (s) => s.required("Enter the number of trial days"),
+  }),
+  classesPerWeek: optionalCount("Classes per week"),
 });
 
 type UpdatePlanFormValues = yup.InferType<typeof updatePlanSchema>;
+
+const toUpdateFormValues = (plan: MembershipPlan): UpdatePlanFormValues => ({
+  name: plan.name,
+  description: plan.description ?? "",
+  price: Number.parseFloat(plan.price),
+  duration: plan.duration,
+  featuresText: (plan.features ?? []).join("\n"),
+  isActive: plan.isActive,
+  gracePeriodDays: plan.gracePeriodDays,
+  hasTrialPeriod: plan.hasTrialPeriod,
+  trialPeriodDays: plan.trialPeriodDays,
+  classesPerWeek: plan.classesPerWeek,
+});
 
 interface UpdateMembershipPlanModalProps {
   open: boolean;
@@ -80,58 +109,27 @@ export function UpdateMembershipPlanModal({
     useUpdateMembershipPlanMutation();
 
   const form = useForm<UpdatePlanFormValues>({
-    resolver: yupResolver(updatePlanSchema) as unknown as never,
-    defaultValues: {
-      name: "",
-      description: "",
-      price: undefined as unknown as number,
-      duration: "",
-      features: [],
-      isActive: true,
-      gracePeriodDays: undefined,
-      hasTrialPeriod: false,
-      trialPeriodDays: null,
-      classesPerWeek: null,
-    },
+    resolver: yupResolver(updatePlanSchema) as unknown as Resolver<UpdatePlanFormValues>,
   });
 
+  // Reset every time the dialog opens, so abandoned edits don't come back.
   React.useEffect(() => {
-    if (plan) {
-      form.reset({
-        name: plan.name,
-        description: plan.description,
-        price: parseFloat(plan.price),
-        duration: plan.duration,
-        features: plan.features,
-        isActive: plan.isActive,
-        gracePeriodDays: plan.gracePeriodDays,
-        hasTrialPeriod: plan.hasTrialPeriod,
-        trialPeriodDays: plan.trialPeriodDays,
-        classesPerWeek: plan.classesPerWeek,
-      });
-    }
-  }, [plan, form]);
+    if (open && plan) form.reset(toUpdateFormValues(plan));
+  }, [open, plan, form]);
 
-  const onSubmit = async (data: UpdatePlanFormValues) => {
+  const onSubmit = async ({ featuresText, ...data }: UpdatePlanFormValues) => {
     if (!plan) return;
 
     try {
-      const payload: UpdateMembershipPlanPayload = {
-        name: data.name,
-        description: data.description,
-        price: data.price,
-        duration: data.duration,
-        features: data.features?.filter((f): f is string => f !== undefined),
-        isActive: data.isActive,
-        gracePeriodDays: data.gracePeriodDays,
-        hasTrialPeriod: data.hasTrialPeriod,
-        trialPeriodDays: data.trialPeriodDays || undefined,
-        classesPerWeek: data.classesPerWeek || undefined,
-      };
-
       await updatePlan({
         id: plan.id,
-        payload,
+        payload: {
+          ...data,
+          features: splitFeatures(featuresText),
+          // `null` clears a limit; leaving it out would keep the old one.
+          trialPeriodDays: data.hasTrialPeriod ? data.trialPeriodDays : undefined,
+          classesPerWeek: data.classesPerWeek,
+        },
       });
       showSuccess("Success", "Membership plan updated successfully!");
       onSuccess();
@@ -158,7 +156,7 @@ export function UpdateMembershipPlanModal({
                 <FormItem>
                   <FormLabel>Plan Name</FormLabel>
                   <FormControl>
-                    <Input {...field} />
+                    <Input {...field} value={field.value ?? ""} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -171,59 +169,32 @@ export function UpdateMembershipPlanModal({
                 <FormItem>
                   <FormLabel>Description</FormLabel>
                   <FormControl>
-                    <Input {...field} />
+                    <Input {...field} value={field.value ?? ""} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
             <div className="grid items-start grid-cols-2 gap-4">
-              <FormField
-                control={form.control}
-                name="price"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Price</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        onFocus={(e) => e.target.select()}
-                        step="0.01"
-                        {...field}
-                        value={field.value ?? ""}
-                        onChange={(e) => {
-                          if (e.target.value === "") {
-                            field.onChange(undefined);
-                            return;
-                          }
-                          const parsed = parseFloat(e.target.value);
-                          field.onChange(
-                            Number.isNaN(parsed) ? undefined : parsed,
-                          );
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              <NumberField control={form.control} name="price" label="Price (₦)" step="0.01" />
               <FormField
                 control={form.control}
                 name="duration"
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Duration</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value ?? ""}>
                       <FormControl>
                         <SelectTrigger className="!h-10 w-full">
                           <SelectValue placeholder="Select duration" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        <SelectItem value="monthly">Monthly</SelectItem>
-                        <SelectItem value="quarterly">Quarterly</SelectItem>
-                        <SelectItem value="yearly">Yearly</SelectItem>
-                        <SelectItem value="lifetime">Lifetime</SelectItem>
+                        {PLAN_DURATIONS.map((duration) => (
+                          <SelectItem key={duration} value={duration}>
+                            {PLAN_DURATION_LABELS[duration]}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                     <FormMessage />
@@ -231,57 +202,26 @@ export function UpdateMembershipPlanModal({
                 )}
               />
             </div>
+            <FormField
+              control={form.control}
+              name="featuresText"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Benefits (one per line or comma-separated)</FormLabel>
+                  <FormControl>
+                    <Textarea rows={3} {...field} value={field.value ?? ""} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
             <div className="grid items-start grid-cols-2 gap-4">
-              <FormField
-                control={form.control}
-                name="gracePeriodDays"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Grace Period (Days)</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        onFocus={(e) => e.target.select()}
-                        {...field}
-                        value={field.value ?? ""}
-                        onChange={(e) => {
-                          if (e.target.value === "") {
-                            field.onChange(undefined);
-                            return;
-                          }
-                          const parsed = parseInt(e.target.value, 10);
-                          field.onChange(
-                            Number.isNaN(parsed) ? undefined : parsed,
-                          );
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
+              <NumberField control={form.control} name="gracePeriodDays" label="Grace Period (Days)" />
+              <NumberField
                 control={form.control}
                 name="classesPerWeek"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Classes Per Week</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        onFocus={(e) => e.target.select()}
-                        {...field}
-                        value={field.value || ""}
-                        onChange={(e) =>
-                          field.onChange(
-                            e.target.value ? parseInt(e.target.value) : null,
-                          )
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                label="Classes Per Week"
+                placeholder="Unlimited"
               />
             </div>
             <div className="grid items-start grid-cols-2 gap-4">
@@ -292,7 +232,7 @@ export function UpdateMembershipPlanModal({
                   <FormItem className="flex items-center justify-between rounded-md border p-3">
                     <FormLabel>Free trial</FormLabel>
                     <FormControl>
-                      <Switch checked={field.value} onCheckedChange={field.onChange} />
+                      <Switch checked={Boolean(field.value)} onCheckedChange={field.onChange} />
                     </FormControl>
                   </FormItem>
                 )}
@@ -304,36 +244,14 @@ export function UpdateMembershipPlanModal({
                   <FormItem className="flex items-center justify-between rounded-md border p-3">
                     <FormLabel>Active</FormLabel>
                     <FormControl>
-                      <Switch checked={field.value} onCheckedChange={field.onChange} />
+                      <Switch checked={Boolean(field.value)} onCheckedChange={field.onChange} />
                     </FormControl>
                   </FormItem>
                 )}
               />
             </div>
             {form.watch("hasTrialPeriod") && (
-              <FormField
-                control={form.control}
-                name="trialPeriodDays"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Trial Period Days</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        onFocus={(e) => e.target.select()}
-                        {...field}
-                        value={field.value || ""}
-                        onChange={(e) =>
-                          field.onChange(
-                            e.target.value ? parseInt(e.target.value) : null,
-                          )
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              <NumberField control={form.control} name="trialPeriodDays" label="Trial Period Days" />
             )}
             <DialogFooter>
               <Button
@@ -437,11 +355,15 @@ export function DuplicateMembershipPlanModal({
   const { data: locations } = useLocationsQuery();
 
   const form = useForm<DuplicatePlanFormValues>({
-    resolver: yupResolver(duplicatePlanSchema) as unknown as never,
+    resolver: yupResolver(duplicatePlanSchema),
     defaultValues: {
       locationId: "",
     },
   });
+
+  React.useEffect(() => {
+    if (open) form.reset({ locationId: "" });
+  }, [open, form]);
 
   const onSubmit = async (data: DuplicatePlanFormValues) => {
     if (!plan) return;
@@ -450,7 +372,7 @@ export function DuplicateMembershipPlanModal({
       await duplicatePlan({
         id: plan.id,
         payload: {
-          locationId: data.locationId,
+          targetLocationId: data.locationId,
         },
       });
       showSuccess("Success", "Membership plan duplicated successfully!");
@@ -518,14 +440,84 @@ export function DuplicateMembershipPlanModal({
 
 // Add Promo Code Modal
 type AddPromoCodeFormValues = {
-  planId?: string;
+  planId: string;
   code: string;
-  discountType: string;
+  discountType: "percentage" | "fixed";
   discountValue: number;
+  /** `YYYY-MM-DD`; converted to instants only when submitting. */
   validFrom: string;
   validUntil: string;
-  maxUses?: number;
+  maxUses: number | null;
   isActive: boolean;
+};
+
+const promoDefaults: AddPromoCodeFormValues = {
+  planId: "",
+  code: "",
+  discountType: "percentage",
+  discountValue: undefined as unknown as number,
+  validFrom: "",
+  validUntil: "",
+  maxUses: null,
+  isActive: true,
+};
+
+const buildPromoSchema = (
+  findPrice: (planId: string) => number | undefined,
+  needsPlan: boolean,
+) =>
+  yup.object({
+    planId: needsPlan
+      ? yup.string().required("Select a membership plan")
+      : yup.string().defined(),
+    code: yup
+      .string()
+      .trim()
+      .required("Promo code is required")
+      .min(3, "Use at least 3 characters")
+      .max(50, "Use 50 characters or fewer")
+      .matches(/^[A-Za-z0-9_-]+$/, "Use letters, numbers, - or _ only"),
+    discountType: yup
+      .mixed<"percentage" | "fixed">()
+      .oneOf(["percentage", "fixed"])
+      .required("Discount type is required"),
+    discountValue: requiredNumber("Discount value")
+      .positive("Discount must be more than 0")
+      .test("within-range", "", function validateDiscount(value) {
+        const { discountType, planId } = this.parent as AddPromoCodeFormValues;
+        if (value === undefined) return true;
+        if (discountType === "percentage") {
+          return value <= 100
+            ? true
+            : this.createError({ message: "A percentage can't exceed 100" });
+        }
+        const price = findPrice(planId);
+        return price === undefined || value < price
+          ? true
+          : this.createError({
+              message: "A fixed discount must be less than the plan price",
+            });
+      }),
+    validFrom: yup.string().required("Start date is required"),
+    validUntil: yup
+      .string()
+      .required("End date is required")
+      .test(
+        "after-start",
+        "End date can't be before the start date",
+        function validateEnd(value) {
+          const { validFrom } = this.parent as AddPromoCodeFormValues;
+          return !value || !validFrom || value >= validFrom;
+        },
+      ),
+    maxUses: optionalCount("Max uses"),
+    isActive: yup.boolean().required(),
+  });
+
+const toInstant = (dateKey: string, endOfDay: boolean) => {
+  const date = parseDateKey(dateKey) as Date;
+  if (endOfDay) date.setHours(23, 59, 59, 999);
+  return date.toISOString();
 };
 
 interface AddPromoCodeModalProps {
@@ -549,51 +541,23 @@ export function AddPromoCodeModal({
 
   const showPlanPicker = Boolean(!plan && plansForPicker && plansForPicker.length > 0);
 
-  const addPromoCodeSchema = React.useMemo(() => {
-    const baseFields = {
-      code: yup.string().required("Promo code is required"),
-      discountType: yup
-        .string()
-        .oneOf(["percentage", "fixed"])
-        .required("Discount type is required"),
-      discountValue: yup.number().required("Discount value is required").min(0),
-      validFrom: yup.string().required("Start date is required"),
-      validUntil: yup.string().required("End date is required"),
-      maxUses: yup.number().optional().min(1),
-      isActive: yup.boolean().default(true),
-    };
-    if (showPlanPicker) {
-      return yup.object({
-        planId: yup.string().required("Select a membership plan"),
-        ...baseFields,
-      });
-    }
-    return yup.object(baseFields);
-  }, [showPlanPicker]);
-
-  const defaultValues = React.useMemo(
-    (): AddPromoCodeFormValues => ({
-      ...(showPlanPicker ? { planId: "" } : {}),
-      code: "",
-      discountType: "percentage",
-      discountValue: undefined as unknown as number,
-      validFrom: "",
-      validUntil: "",
-      maxUses: undefined,
-      isActive: true,
-    }),
-    [showPlanPicker],
+  const schema = React.useMemo(
+    () =>
+      buildPromoSchema((planId) => {
+        const target = plan ?? plansForPicker?.find((p) => p.id === planId);
+        return target ? Number(target.price) : undefined;
+      }, showPlanPicker),
+    [plan, plansForPicker, showPlanPicker],
   );
 
   const form = useForm<AddPromoCodeFormValues>({
-    resolver: yupResolver(addPromoCodeSchema) as unknown as never,
-    defaultValues,
+    resolver: yupResolver(schema) as unknown as Resolver<AddPromoCodeFormValues>,
+    defaultValues: promoDefaults,
   });
 
   React.useEffect(() => {
-    if (!open) return;
-    form.reset(defaultValues);
-  }, [open, defaultValues, form]);
+    if (open) form.reset(promoDefaults);
+  }, [open, form]);
 
   const onSubmit = async (data: AddPromoCodeFormValues) => {
     const resolvedPlanId = plan?.id ?? data.planId;
@@ -606,17 +570,16 @@ export function AddPromoCodeModal({
       await addPromoCode({
         id: resolvedPlanId,
         payload: {
-          code: data.code.toUpperCase(),
-          discountType: data.discountType as "percentage" | "fixed",
+          code: data.code.trim().toUpperCase(),
+          discountType: data.discountType,
           discountValue: data.discountValue,
-          validFrom: new Date(data.validFrom).toISOString(),
-          validUntil: new Date(data.validUntil).toISOString(),
-          maxUses: data.maxUses,
+          validFrom: toInstant(data.validFrom, false),
+          validUntil: toInstant(data.validUntil, true),
+          maxUses: data.maxUses ?? undefined,
           isActive: data.isActive,
         },
       });
       showSuccess("Success", "Promo code added successfully!");
-      form.reset(defaultValues);
       onSuccess();
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Failed to add promo code."));
@@ -640,7 +603,7 @@ export function AddPromoCodeModal({
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             {!plan && !showPlanPicker ? (
               <p className="text-sm text-destructive">
-                No membership plans available. Create a plan under Subscriptions
+                No membership plans available. Create one under Membership Plans
                 first.
               </p>
             ) : null}
@@ -677,7 +640,7 @@ export function AddPromoCodeModal({
                 <FormItem>
                   <FormLabel>Promo Code</FormLabel>
                   <FormControl>
-                    <Input {...field} placeholder="SUMMER2024" />
+                    <Input {...field} placeholder="SUMMER2026" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -705,116 +668,38 @@ export function AddPromoCodeModal({
                   </FormItem>
                 )}
               />
-              <FormField
+              <NumberField
                 control={form.control}
                 name="discountValue"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Discount Value</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        onFocus={(e) => e.target.select()}
-                        step="0.01"
-                        {...field}
-                        value={field.value ?? ""}
-                        onChange={(e) => {
-                          if (e.target.value === "") {
-                            field.onChange(undefined);
-                            return;
-                          }
-                          const parsed = parseFloat(e.target.value);
-                          field.onChange(
-                            Number.isNaN(parsed) ? undefined : parsed,
-                          );
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                label="Discount Value"
+                step="0.01"
               />
             </div>
             <div className="grid items-start grid-cols-2 gap-4">
-              <FormField
-                control={form.control}
-                name="validFrom"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Valid From</FormLabel>
-                    <FormControl>
-                      <DatePicker
-                        value={
-                          field.value ? field.value.split("T")[0] : undefined
-                        }
-                        onChange={(date) => {
-                          if (date) {
-                            // Set to start of day in ISO format
-                            const dateObj = new Date(date);
-                            dateObj.setHours(0, 0, 0, 0);
-                            field.onChange(dateObj.toISOString());
-                          } else {
-                            field.onChange("");
-                          }
-                        }}
-                        placeholder="Select start date"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="validUntil"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Valid Until</FormLabel>
-                    <FormControl>
-                      <DatePicker
-                        value={
-                          field.value ? field.value.split("T")[0] : undefined
-                        }
-                        onChange={(date) => {
-                          if (date) {
-                            // Set to end of day in ISO format
-                            const dateObj = new Date(date);
-                            dateObj.setHours(23, 59, 59, 999);
-                            field.onChange(dateObj.toISOString());
-                          } else {
-                            field.onChange("");
-                          }
-                        }}
-                        placeholder="Select end date"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              {(["validFrom", "validUntil"] as const).map((name) => (
+                <FormField
+                  key={name}
+                  control={form.control}
+                  name={name}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {name === "validFrom" ? "Valid From" : "Valid Until"}
+                      </FormLabel>
+                      <FormControl>
+                        <Input type="date" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ))}
             </div>
-            <FormField
+            <NumberField
               control={form.control}
               name="maxUses"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Max Uses (Optional)</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                        onFocus={(e) => e.target.select()}
-                      {...field}
-                      value={field.value || ""}
-                      onChange={(e) =>
-                        field.onChange(
-                          e.target.value ? parseInt(e.target.value) : undefined,
-                        )
-                      }
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Max Uses (Optional)"
+              placeholder="Unlimited"
             />
             <FormField
               control={form.control}

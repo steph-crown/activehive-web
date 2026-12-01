@@ -14,6 +14,8 @@ import type {
   ScheduleAttendanceQuery,
   ClassAttendancePaginated,
   ClassAttendanceTableRow,
+  ClassRecurrence,
+  UpdateSessionPayload,
 } from "../types";
 
 export const classesQueryKeys = {
@@ -30,6 +32,8 @@ export const classAttendanceQueryKeys = {
     [...classAttendanceQueryKeys.all, "list", params] as const,
   schedule: (scheduleId: string, params: ScheduleAttendanceQuery) =>
     [...classAttendanceQueryKeys.all, "schedule", scheduleId, params] as const,
+  roster: (scheduleId: string) =>
+    [...classAttendanceQueryKeys.all, "roster", scheduleId] as const,
 };
 
 function memberNameFromUnknown(m: unknown): string {
@@ -46,51 +50,46 @@ function memberNameFromUnknown(m: unknown): string {
   return "—";
 }
 
+const asRecord = (value: unknown) =>
+  value && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : undefined;
+
 /**
- * Normalizes the attendance response shape:
- * { schedule: { class, date, startTime, location }, attendance: [...], pagination: { total, totalPages } }
+ * The list endpoint puts `class`, `schedule` and `location` on every row; the
+ * single-session endpoint sends one top-level `schedule` for all of them.
  */
 function normalizeAttendanceResponse(
   raw: unknown,
-  classNameFallback = "",
+  { classNameFallback = "", perRow = false } = {},
 ): ClassAttendancePaginated {
-  if (raw == null || typeof raw !== "object") {
-    return { rows: [], total: 0, totalPages: 1 };
-  }
+  const r = asRecord(raw);
+  if (!r) return { rows: [], total: 0, totalPages: 1 };
 
-  const r = raw as Record<string, unknown>;
-  const schedule = r.schedule as Record<string, unknown> | undefined;
   const attendance = Array.isArray(r.attendance) ? r.attendance : [];
-  const pagination = r.pagination as Record<string, unknown> | undefined;
-
+  const pagination = asRecord(r.pagination);
   const total = Number(pagination?.total ?? attendance.length) || 0;
   const totalPages = Number(pagination?.totalPages ?? 1) || 1;
+  const sharedSchedule = perRow ? undefined : asRecord(r.schedule);
 
-  const scheduleClass = schedule?.class as Record<string, unknown> | undefined;
-  const scheduleLocation = schedule?.location as
-    | Record<string, unknown>
-    | undefined;
-
-  const className = String(
-    (scheduleClass?.name ?? classNameFallback) || "—",
-  );
-  const location = String(scheduleLocation?.name ?? "—");
-  const date = typeof schedule?.date === "string" ? schedule.date : "—";
-  const time =
-    typeof schedule?.startTime === "string" && schedule.startTime
-      ? schedule.startTime
-      : undefined;
-
-  const rows: ClassAttendanceTableRow[] = attendance.map((item, i) => {
-    if (item == null || typeof item !== "object") {
-      return { id: `row-${i}`, className, member: "—", date, time, status: "—", location };
-    }
-    const a = item as Record<string, unknown>;
-    const id = String(a.id ?? `row-${i}`);
-    const member = memberNameFromUnknown(a.member);
-    const status = String(a.status ?? "—");
-    const checkedIn = a.checkedInAt != null ? "Yes" : "No";
-    return { id, className, member, date, time, status, location, checkedIn };
+  const rows = attendance.map((item, i): ClassAttendanceTableRow => {
+    const a = asRecord(item) ?? {};
+    const schedule = asRecord(a.schedule) ?? sharedSchedule;
+    const classInfo = asRecord(a.class) ?? asRecord(schedule?.class);
+    const location = asRecord(a.location) ?? asRecord(schedule?.location);
+    return {
+      id: String(a.id ?? `row-${i}`),
+      className: String(classInfo?.name || classNameFallback || "—"),
+      member: memberNameFromUnknown(a.member),
+      date: typeof schedule?.date === "string" ? schedule.date : "—",
+      time:
+        typeof schedule?.startTime === "string" && schedule.startTime
+          ? schedule.startTime
+          : undefined,
+      status: String(a.status ?? "—"),
+      location: String(location?.name ?? "—"),
+      checkedIn: a.checkedInAt != null ? "Yes" : "No",
+    };
   });
 
   return { rows, total, totalPages };
@@ -104,7 +103,7 @@ export const useClassAttendanceListQuery = (
     queryKey: classAttendanceQueryKeys.list(params),
     queryFn: async () => {
       const raw = await classAttendanceApi.listAttendance(params);
-      return normalizeAttendanceResponse(raw);
+      return normalizeAttendanceResponse(raw, { perRow: true });
     },
     enabled: options?.enabled ?? true,
   });
@@ -122,7 +121,7 @@ export const useScheduleAttendanceQuery = (
         classScheduleId,
         params,
       );
-      return normalizeAttendanceResponse(raw, classNameFallback);
+      return normalizeAttendanceResponse(raw, { classNameFallback });
     },
     enabled: (options?.enabled ?? true) && Boolean(classScheduleId),
   });
@@ -274,21 +273,54 @@ export const useAddClassScheduleAttendanceMutation = () => {
         variables.payload,
       ),
     onSuccess: async (_, variables) => {
-      await queryClient.invalidateQueries({
-        queryKey: classesQueryKeys.detail(variables.classId),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: classesQueryKeys.report(variables.classId),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: classesQueryKeys.all,
-      });
-      await queryClient.invalidateQueries({
-        predicate: (q) => q.queryKey[0] === classAttendanceQueryKeys.all[0],
-      });
-      await queryClient.refetchQueries({
-        predicate: (q) => q.queryKey[0] === classAttendanceQueryKeys.all[0],
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: classesQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: classAttendanceQueryKeys.all }),
+        queryClient.invalidateQueries({
+          queryKey: classAttendanceQueryKeys.roster(variables.classScheduleId),
+        }),
+      ]);
     },
   });
 };
+
+export const useSessionRosterQuery = (classScheduleId: string) =>
+  useQuery({
+    queryKey: classAttendanceQueryKeys.roster(classScheduleId),
+    queryFn: () => classAttendanceApi.getSessionRoster(classScheduleId),
+    enabled: Boolean(classScheduleId),
+  });
+
+/** Session and series changes all refresh the class they belong to. */
+function useClassChange<Variables, Result>(
+  mutationFn: (variables: Variables) => Promise<Result>,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: classesQueryKeys.all });
+    },
+  });
+}
+
+export const useUpdateSessionMutation = (classId: string) =>
+  useClassChange(
+    ({ scheduleId, payload }: { scheduleId: string; payload: UpdateSessionPayload }) =>
+      classesApi.updateSession(classId, scheduleId, payload),
+  );
+
+export const useCancelSessionMutation = (classId: string) =>
+  useClassChange(({ scheduleId, reason }: { scheduleId: string; reason?: string }) =>
+    classesApi.cancelSession(classId, scheduleId, { reason }),
+  );
+
+export const useUpdateRecurrenceMutation = (classId: string) =>
+  useClassChange((payload: ClassRecurrence) =>
+    classesApi.updateRecurrence(classId, payload),
+  );
+
+export const useEndRecurrenceMutation = (classId: string) =>
+  useClassChange((payload: { lastDate?: string; reason?: string }) =>
+    classesApi.endRecurrence(classId, payload),
+  );

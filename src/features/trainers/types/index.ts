@@ -44,6 +44,16 @@ export type CreateTrainerPayload = {
   profileImage?: string;
 };
 
+/** PUT /api/trainers/:id */
+export type UpdateTrainerPayload = {
+  firstName?: string;
+  lastName?: string;
+  phoneNumber?: string;
+  specialties?: string[];
+  bio?: string;
+  profileImage?: string;
+};
+
 /** POST /api/trainers/assignments */
 export type AssignTrainerToMemberPayload = {
   trainerId: string;

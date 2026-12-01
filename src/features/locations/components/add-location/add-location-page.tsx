@@ -8,7 +8,17 @@ import { DashboardLayout } from "@/features/dashboard/components/dashboard-layou
 import { useToast } from "@/hooks/use-toast";
 import { useUpload } from "@/hooks/use-upload";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
-import { locationsQueryKeys, useCreateLocationMutation } from "../../services";
+import {
+  locationsApi,
+  locationsQueryKeys,
+  useCreateLocationMutation,
+} from "../../services";
+import {
+  basicInfoSchema,
+  MAX_GALLERY_IMAGES,
+  MAX_IMAGE_BYTES,
+  paymentSchema,
+} from "../../lib/add-location-schema";
 import type { CreateLocationPayload } from "../../types";
 
 import { BasicInformationStep } from "./basic-information-step";
@@ -50,39 +60,19 @@ export function AddLocationPage() {
   };
 
   const validateStep = () => {
-    if (step === 0) {
-      if (!form.locationName.trim())
-        return (
-          showError("Missing field", "Location name is required."),
-          false
-        );
-      if (!form.address.trim())
-        return (showError("Missing field", "Address is required."), false);
-      if (!form.city.trim())
-        return (showError("Missing field", "City is required."), false);
-      if (!form.state.trim())
-        return (showError("Missing field", "State is required."), false);
-      if (!form.country.trim())
-        return (showError("Missing field", "Country is required."), false);
-      if (!form.phone.trim())
-        return (showError("Missing field", "Phone is required."), false);
-      if (!form.email.trim())
-        return (showError("Missing field", "Email is required."), false);
+    const schema =
+      step === 0 ? basicInfoSchema : step === 3 ? paymentSchema : null;
+    if (!schema) return true;
+    try {
+      schema.validateSync(form, { abortEarly: true });
+      return true;
+    } catch (error) {
+      showError(
+        "Check your details",
+        error instanceof Error ? error.message : "Some fields are invalid.",
+      );
+      return false;
     }
-    if (step === 3) {
-      if (!form.paymentAccount.accountName.trim())
-        return (showError("Missing field", "Account name is required."), false);
-      if (!form.paymentAccount.accountNumber.trim())
-        return (
-          showError("Missing field", "Account number is required."),
-          false
-        );
-      if (!form.paymentAccount.bankCode.trim())
-        return (showError("Missing field", "Bank code is required."), false);
-      if (!form.paymentAccount.bankName.trim())
-        return (showError("Missing field", "Bank name is required."), false);
-    }
-    return true;
   };
 
   const handleAddCustomFacility = (facility: FacilityItem) => {
@@ -116,17 +106,26 @@ export function AddLocationPage() {
       const queue: File[] = [];
       let skipped = 0;
       for (const file of files) {
-        if (isAllowedGalleryImageFile(file)) {
+        if (isAllowedGalleryImageFile(file) && file.size <= MAX_IMAGE_BYTES) {
           queue.push(file);
         } else {
           skipped += 1;
         }
       }
 
+      const room = MAX_GALLERY_IMAGES - galleryItems.length;
+      if (queue.length > room) {
+        showError(
+          "Too many images",
+          `A location can have up to ${MAX_GALLERY_IMAGES} gallery images.`,
+        );
+        queue.splice(Math.max(0, room));
+      }
+
       if (skipped > 0) {
         showError(
           "Some files skipped",
-          "Only JPG, PNG, GIF, or WebP images can be added to the gallery.",
+          "Only JPG, PNG, GIF, or WebP images of 10MB or less can be added.",
         );
       }
       if (!queue.length) {
@@ -156,7 +155,7 @@ export function AddLocationPage() {
         setIsGalleryUploading(false);
       }
     },
-    [showError, uploadMany],
+    [showError, uploadMany, galleryItems.length],
   );
 
   const removeGalleryItem = useCallback((id: string) => {
@@ -173,7 +172,8 @@ export function AddLocationPage() {
         address: form.address.trim(),
         city: form.city.trim(),
         state: form.state.trim(),
-        zipCode: "0000",
+        // The API requires a postal code, so send a placeholder when blank.
+        zipCode: form.zipCode.trim() || "0000",
         country: form.country.trim(),
         phone: form.phone.trim(),
         email: form.email.trim(),
@@ -188,9 +188,23 @@ export function AddLocationPage() {
         ...(galleryImageUrls.length > 0 && { galleryImages: galleryImageUrls }),
       };
 
-      await createLocation(payload);
+      const location = await createLocation(payload);
+
+      // The cover is attached separately, once the location exists.
+      let coverError: string | null = null;
+      if (form.coverImage) {
+        try {
+          await locationsApi.uploadCoverImage(location.id, form.coverImage);
+        } catch (error) {
+          coverError = getApiErrorMessage(error, "Add it from the location page.");
+        }
+      }
       await queryClient.invalidateQueries({ queryKey: locationsQueryKeys.all });
-      showSuccess("Success", "Location created successfully.");
+      if (coverError) {
+        showError("Location created, but the cover image wasn't saved", coverError);
+      } else {
+        showSuccess("Success", "Location created successfully.");
+      }
       navigate("/dashboard/locations");
     } catch (error) {
       showError(

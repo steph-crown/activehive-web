@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { QueryError } from "@/components/molecules/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Card,
@@ -30,6 +31,7 @@ import {
   ChangeSubscriptionPlanModal,
 } from "./subscription-action-modals";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/display-datetime";
+import { formatNgn } from "@/lib/format-ngn";
 import {
   subscriptionGymName,
   subscriptionLocationName,
@@ -41,7 +43,13 @@ import {
 export function SubscriptionDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { data: subscription, isLoading } = useSubscriptionQuery(id || "");
+  const {
+    data: subscription,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useSubscriptionQuery(id || "");
   const [selectedSubscription, setSelectedSubscription] =
     React.useState<Subscription | null>(null);
   const [isUpdateStatusOpen, setIsUpdateStatusOpen] = React.useState(false);
@@ -49,12 +57,13 @@ export function SubscriptionDetailsPage() {
   const [isChangePlanOpen, setIsChangePlanOpen] = React.useState(false);
 
   // Fetch all subscriptions for the table
-  const { data: subscriptionsResponse } = useSubscriptionsQuery({
-    memberId: subscription?.memberId,
-    limit: 50,
-    page: 1,
-  });
-  const subscriptionsData = subscriptionsResponse?.data;
+  // Wait for the record: without a memberId the API returns everyone's subscriptions.
+  const memberId = subscription?.memberId;
+  const { data: subscriptionsResponse } = useSubscriptionsQuery(
+    { memberId, limit: 50, page: 1 },
+    { enabled: Boolean(memberId) },
+  );
+  const subscriptionsData = memberId ? subscriptionsResponse?.data : undefined;
 
   const handleUpdateStatus = (sub: Subscription) => {
     setSelectedSubscription(sub);
@@ -136,10 +145,7 @@ export function SubscriptionDetailsPage() {
           const amount = row.getValue("price") as number;
           return (
             <div className="text-right font-medium">
-              {new Intl.NumberFormat("en-US", {
-                style: "currency",
-                currency: "NGN",
-              }).format(amount)}
+              {formatNgn(amount, { decimals: true })}
             </div>
           );
         },
@@ -183,12 +189,14 @@ export function SubscriptionDetailsPage() {
                 <DropdownMenuItem onClick={() => handleChangePlan(sub)}>
                   Change Plan
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  variant="destructive"
-                  onClick={() => handleCancel(sub)}
-                >
-                  Cancel
-                </DropdownMenuItem>
+                {sub.status !== SUBSCRIPTION_STATUS.CANCELLED ? (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => handleCancel(sub)}
+                  >
+                    Cancel
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           );
@@ -230,6 +238,20 @@ export function SubscriptionDetailsPage() {
     );
   }
 
+  if (isError) {
+    return (
+      <DashboardLayout>
+        <div className="px-4 py-6 lg:px-6">
+          <QueryError
+            error={error}
+            title="Could not load this subscription"
+            onRetry={() => void refetch()}
+          />
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   if (!subscription) {
     return (
       <DashboardLayout>
@@ -251,10 +273,36 @@ export function SubscriptionDetailsPage() {
           >
             ← Back to Subscriptions
           </Button>
-          <h1 className="text-3xl font-medium">Subscription Details</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            View detailed information about this subscription
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h1 className="text-3xl font-medium">Subscription Details</h1>
+              <p className="text-muted-foreground mt-1 text-sm">
+                View detailed information about this subscription
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => handleUpdateStatus(subscription)}
+              >
+                Update Status
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => handleChangePlan(subscription)}
+              >
+                Change Plan
+              </Button>
+              {subscription.status !== SUBSCRIPTION_STATUS.CANCELLED ? (
+                <Button
+                  variant="destructive"
+                  onClick={() => handleCancel(subscription)}
+                >
+                  Cancel Subscription
+                </Button>
+              ) : null}
+            </div>
+          </div>
         </div>
 
         <div className="px-4 lg:px-6 space-y-6">
@@ -282,10 +330,7 @@ export function SubscriptionDetailsPage() {
                 <div>
                   <p className="text-sm text-muted-foreground">Price</p>
                   <p className="font-medium">
-                    {new Intl.NumberFormat("en-US", {
-                      style: "currency",
-                      currency: "NGN",
-                    }).format(subscription.price)}
+                    {formatNgn(subscription.price, { decimals: true })}
                   </p>
                 </div>
                 <div>
@@ -306,7 +351,10 @@ export function SubscriptionDetailsPage() {
                   </p>
                   <p
                     className={`font-medium ${
-                      subscription.isExpiringSoon ? "text-orange-600" : ""
+                      subscription.isExpiringSoon &&
+                      subscription.status === SUBSCRIPTION_STATUS.ACTIVE
+                        ? "text-orange-600"
+                        : ""
                     }`}
                   >
                     {subscription.daysRemaining}
@@ -380,10 +428,9 @@ export function SubscriptionDetailsPage() {
                   <p className="text-sm text-muted-foreground">Plan Price</p>
                   <p className="font-medium">
                     {subscription.membershipPlan?.price != null
-                      ? new Intl.NumberFormat("en-US", {
-                          style: "currency",
-                          currency: "NGN",
-                        }).format(subscription.membershipPlan.price)
+                      ? formatNgn(subscription.membershipPlan.price, {
+                          decimals: true,
+                        })
                       : "—"}
                   </p>
                 </div>

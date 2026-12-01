@@ -1,6 +1,5 @@
 import { IconHelp } from "@tabler/icons-react";
 import * as React from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 
 import { Logo } from "@/components/icons/logo";
 import { NavSecondary, NavUser } from "@/components/layout";
@@ -14,10 +13,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { useProfileQuery } from "../services";
-import { useMySubscriptionQuery } from "@/features/billing/services";
-import { useSubscriptionStore } from "@/store";
-import { useToast } from "@/hooks/use-toast";
+import { useProfileQuery } from "@/features/profile/services/queries";
 import { GetHelpModal } from "./get-help-modal";
 
 const data = {
@@ -32,33 +28,7 @@ const data = {
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { data: profile, isLoading } = useProfileQuery();
-  const { isLoading: isSubscriptionLoading, isFetched } =
-    useMySubscriptionQuery();
-  const { hasActiveSubscription } = useSubscriptionStore();
-  const { showError } = useToast();
-  const location = useLocation();
-  const navigate = useNavigate();
   const [isGetHelpOpen, setIsGetHelpOpen] = React.useState(false);
-
-  React.useEffect(() => {
-    if (isSubscriptionLoading || !isFetched) return;
-
-    const isBillingPage = location.pathname === "/billing";
-    if (!isBillingPage && !hasActiveSubscription) {
-      showError(
-        "Subscription required",
-        "You need an active subscription to access this page. Redirecting to billing.",
-      );
-      navigate("/billing");
-    }
-  }, [
-    hasActiveSubscription,
-    isFetched,
-    isSubscriptionLoading,
-    location.pathname,
-    navigate,
-    showError,
-  ]);
 
   const user = React.useMemo(() => {
     if (!profile) {

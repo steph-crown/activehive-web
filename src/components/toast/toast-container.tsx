@@ -13,10 +13,14 @@ export function ToastContainer() {
     setMounted(true);
   }, []);
 
-  if (!mounted || toasts.length === 0) return null;
+  // The live region stays in the DOM so screen readers announce new toasts.
+  if (!mounted) return null;
 
   return createPortal(
-    <div className="fixed right-4 top-4 z-[100] w-full max-w-sm space-y-3">
+    <div
+      aria-live="polite"
+      className="fixed right-4 top-4 z-[100] w-full max-w-sm space-y-3"
+    >
       {toasts.map((toast) => (
         <Toast key={toast.id} toast={toast} />
       ))}

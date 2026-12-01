@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { yupResolver } from "@hookform/resolvers/yup";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, type Resolver } from "react-hook-form";
 import * as yup from "yup";
 import { useUseTemplateMutation, useTemplatesQuery } from "../services";
 import { useLocationsQuery } from "@/features/locations/services";
@@ -71,13 +71,13 @@ export function UseTemplateModal({
   onSuccess,
 }: UseTemplateModalProps) {
   const { showSuccess, showError } = useToast();
-  const { mutateAsync: useTemplate, isPending } = useUseTemplateMutation();
+  const { mutateAsync: createFromTemplate, isPending } = useUseTemplateMutation();
   const { data: templates } = useTemplatesQuery();
   const { data: locations } = useLocationsQuery();
   const { data: staff } = useStaffQuery();
 
   const form = useForm<UseTemplateFormValues>({
-    resolver: yupResolver(useTemplateSchema) as any,
+    resolver: yupResolver(useTemplateSchema) as unknown as Resolver<UseTemplateFormValues>,
     defaultValues: {
       templateClassId: selectedTemplate?.id || "",
       locationId: "",
@@ -129,7 +129,7 @@ export function UseTemplateModal({
           notes: s.notes || undefined,
         })),
       };
-      await useTemplate(payload);
+      await createFromTemplate(payload);
       showSuccess("Success", "Class created from template successfully!");
       form.reset({
         templateClassId: "",

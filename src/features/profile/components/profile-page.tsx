@@ -1,197 +1,24 @@
-import { getApiErrorMessage } from "@/lib/get-api-error-message";
+import * as React from "react";
+import { QueryError } from "@/components/molecules/query-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
-import {
-  useProfileQuery,
-  useUpdateProfileMutation,
-  useChangePasswordMutation,
-} from "../services";
-import { useToast } from "@/hooks/use-toast";
-import { useForm } from "react-hook-form";
-import { yupResolver } from "@hookform/resolvers/yup";
-import * as yup from "yup";
-import * as React from "react";
-import { DatePicker } from "@/components/ui/date-picker";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/display-datetime";
+import { useProfileQuery } from "../services";
+import { ChangePasswordDialog } from "./change-password-dialog";
+import { UpdateProfileDialog } from "./update-profile-dialog";
 
-const updateProfileSchema = yup.object({
-  firstName: yup.string().optional(),
-  lastName: yup.string().optional(),
-  phoneNumber: yup.string().optional().nullable(),
-  dateOfBirth: yup.string().optional().nullable(),
-  bio: yup.string().optional().nullable(),
-  profileImage: yup.string().url().optional().nullable(),
-  address: yup
-    .object({
-      street: yup.string().optional(),
-      city: yup.string().optional(),
-      state: yup.string().optional(),
-      zipCode: yup.string().optional(),
-      country: yup.string().optional(),
-    })
-    .optional()
-    .nullable(),
-});
-
-type UpdateProfileFormValues = yup.InferType<typeof updateProfileSchema>;
-
-const changePasswordSchema = yup.object({
-  currentPassword: yup.string().required("Current password is required"),
-  newPassword: yup
-    .string()
-    .required("New password is required")
-    .min(8, "Password must be at least 8 characters"),
-  confirmPassword: yup
-    .string()
-    .required("Please confirm your password")
-    .oneOf([yup.ref("newPassword")], "Passwords must match"),
-});
-
-type ChangePasswordFormValues = yup.InferType<typeof changePasswordSchema>;
+const ROLE_LABELS: Record<string, string> = {
+  gym_owner: "Gym owner",
+  staff: "Staff",
+};
 
 export function ProfilePage() {
-  const { data: profile, isLoading } = useProfileQuery();
-  const { showSuccess, showError } = useToast();
+  const { data: profile, isLoading, error, refetch } = useProfileQuery();
   const [isUpdateOpen, setIsUpdateOpen] = React.useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = React.useState(false);
-
-  const updateProfileForm = useForm<UpdateProfileFormValues>({
-    resolver: yupResolver(updateProfileSchema) as any,
-    defaultValues: {
-      firstName: "",
-      lastName: "",
-      phoneNumber: "",
-      dateOfBirth: "",
-      bio: "",
-      profileImage: "",
-      address: {
-        street: "",
-        city: "",
-        state: "",
-        zipCode: "",
-        country: "",
-      },
-    },
-  });
-
-  const changePasswordForm = useForm<ChangePasswordFormValues>({
-    resolver: yupResolver(changePasswordSchema) as any,
-    defaultValues: {
-      currentPassword: "",
-      newPassword: "",
-      confirmPassword: "",
-    },
-  });
-
-  React.useEffect(() => {
-    if (profile && isUpdateOpen) {
-      updateProfileForm.reset({
-        firstName: profile.firstName,
-        lastName: profile.lastName,
-        phoneNumber: profile.phoneNumber || "",
-        dateOfBirth: profile.dateOfBirth
-          ? profile.dateOfBirth.split("T")[0]
-          : "",
-        bio: profile.bio || "",
-        profileImage: profile.profileImage || "",
-        address: profile.address
-          ? {
-              street: profile.address.street || "",
-              city: profile.address.city || "",
-              state: profile.address.state || "",
-              zipCode: profile.address.zipCode || "",
-              country: profile.address.country || "",
-            }
-          : {
-              street: "",
-              city: "",
-              state: "",
-              zipCode: "",
-              country: "",
-            },
-      });
-    }
-  }, [profile, isUpdateOpen, updateProfileForm]);
-
-  const { mutateAsync: updateProfile, isPending: isUpdating } =
-    useUpdateProfileMutation();
-  const { mutateAsync: changePassword, isPending: isChangingPassword } =
-    useChangePasswordMutation();
-
-  const handleUpdateProfile = async (data: UpdateProfileFormValues) => {
-    try {
-      const payload: any = {
-        ...data,
-        address: data.address?.street
-          ? {
-              street: data.address.street || undefined,
-              city: data.address.city || undefined,
-              state: data.address.state || undefined,
-              zipCode: data.address.zipCode || undefined,
-              country: data.address.country || undefined,
-            }
-          : undefined,
-      };
-
-      // Remove empty strings and convert to undefined
-      Object.keys(payload).forEach((key) => {
-        if (payload[key] === "" || payload[key] === null) {
-          delete payload[key];
-        }
-      });
-
-      if (payload.address) {
-        Object.keys(payload.address).forEach((key) => {
-          if (!payload.address[key]) {
-            delete payload.address[key];
-          }
-        });
-        if (Object.keys(payload.address).length === 0) {
-          delete payload.address;
-        }
-      }
-
-      await updateProfile(payload);
-      showSuccess("Success", "Profile updated successfully!");
-      setIsUpdateOpen(false);
-    } catch (error) {
-      showError("Error", getApiErrorMessage(error, "Failed to update profile."));
-    }
-  };
-
-  const handleChangePassword = async (data: ChangePasswordFormValues) => {
-    try {
-      await changePassword({
-        currentPassword: data.currentPassword,
-        newPassword: data.newPassword,
-      });
-      showSuccess("Success", "Password changed successfully!");
-      changePasswordForm.reset();
-      setIsChangePasswordOpen(false);
-    } catch (error) {
-      showError("Error", getApiErrorMessage(error, "Failed to change password. Please check your current password."));
-    }
-  };
 
   const formatDate = (dateString: string | null) => {
     if (!dateString) return "N/A";
@@ -241,8 +68,12 @@ export function ProfilePage() {
   if (!profile) {
     return (
       <DashboardLayout>
-        <div className="flex items-center justify-center py-10">
-          <p className="text-muted-foreground">Profile not found</p>
+        <div className="px-4 py-10 lg:px-6">
+          <QueryError
+            title="We couldn't load your profile"
+            error={error}
+            onRetry={() => void refetch()}
+          />
         </div>
       </DashboardLayout>
     );
@@ -317,14 +148,8 @@ export function ProfilePage() {
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Role</p>
-                  <p className="font-medium capitalize">{profile.role}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">
-                    Onboarding Completed
-                  </p>
                   <p className="font-medium">
-                    {profile.onboardingCompleted ? "Yes" : "No"}
+                    {ROLE_LABELS[profile.role] ?? profile.role}
                   </p>
                 </div>
               </div>
@@ -403,271 +228,15 @@ export function ProfilePage() {
         </div>
       </div>
 
-      {/* Update Profile Modal */}
-      <Dialog open={isUpdateOpen} onOpenChange={setIsUpdateOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Update Profile</DialogTitle>
-            <DialogDescription>
-              Update your profile information
-            </DialogDescription>
-          </DialogHeader>
-          <Form {...updateProfileForm}>
-            <form
-              onSubmit={updateProfileForm.handleSubmit(handleUpdateProfile)}
-              className="space-y-4"
-            >
-              <div className="grid items-start grid-cols-2 gap-4">
-                <FormField
-                  control={updateProfileForm.control}
-                  name="firstName"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>First Name</FormLabel>
-                      <FormControl>
-                        <Input {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={updateProfileForm.control}
-                  name="lastName"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Last Name</FormLabel>
-                      <FormControl>
-                        <Input {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-              <FormField
-                control={updateProfileForm.control}
-                name="phoneNumber"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Phone Number</FormLabel>
-                    <FormControl>
-                      <Input {...field} value={field.value || ""} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={updateProfileForm.control}
-                name="dateOfBirth"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Date of Birth</FormLabel>
-                    <FormControl>
-                      <DatePicker
-                        value={field.value || undefined}
-                        onChange={(date) => field.onChange(date || "")}
-                        placeholder="Select date of birth"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={updateProfileForm.control}
-                name="bio"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Bio</FormLabel>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        value={field.value || ""}
-                        placeholder="Tell us about yourself"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={updateProfileForm.control}
-                name="profileImage"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Profile Image URL</FormLabel>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        value={field.value || ""}
-                        placeholder="https://example.com/image.jpg"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <div className="space-y-2">
-                <FormLabel>Address</FormLabel>
-                <div className="grid items-start grid-cols-2 gap-4">
-                  <FormField
-                    control={updateProfileForm.control}
-                    name="address.street"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Street</FormLabel>
-                        <FormControl>
-                          <Input {...field} value={field.value || ""} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={updateProfileForm.control}
-                    name="address.city"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>City</FormLabel>
-                        <FormControl>
-                          <Input {...field} value={field.value || ""} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={updateProfileForm.control}
-                    name="address.state"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>State</FormLabel>
-                        <FormControl>
-                          <Input {...field} value={field.value || ""} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={updateProfileForm.control}
-                    name="address.zipCode"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Zip Code</FormLabel>
-                        <FormControl>
-                          <Input {...field} value={field.value || ""} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={updateProfileForm.control}
-                    name="address.country"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Country</FormLabel>
-                        <FormControl>
-                          <Input {...field} value={field.value || ""} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-              </div>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsUpdateOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={isUpdating}>
-                  {isUpdating ? "Updating..." : "Update Profile"}
-                </Button>
-              </DialogFooter>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Change Password Modal */}
-      <Dialog
+      <UpdateProfileDialog
+        profile={profile}
+        open={isUpdateOpen}
+        onOpenChange={setIsUpdateOpen}
+      />
+      <ChangePasswordDialog
         open={isChangePasswordOpen}
         onOpenChange={setIsChangePasswordOpen}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Change Password</DialogTitle>
-            <DialogDescription>
-              Enter your current password and choose a new one
-            </DialogDescription>
-          </DialogHeader>
-          <Form {...changePasswordForm}>
-            <form
-              onSubmit={changePasswordForm.handleSubmit(handleChangePassword)}
-              className="space-y-4"
-            >
-              <FormField
-                control={changePasswordForm.control}
-                name="currentPassword"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Current Password</FormLabel>
-                    <FormControl>
-                      <Input type="password" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={changePasswordForm.control}
-                name="newPassword"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>New Password</FormLabel>
-                    <FormControl>
-                      <Input type="password" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={changePasswordForm.control}
-                name="confirmPassword"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Confirm New Password</FormLabel>
-                    <FormControl>
-                      <Input type="password" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsChangePasswordOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={isChangingPassword}>
-                  {isChangingPassword ? "Changing..." : "Change Password"}
-                </Button>
-              </DialogFooter>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
+      />
     </DashboardLayout>
   );
 }

@@ -3,6 +3,7 @@ import {
   formatDisplayDateTime,
 } from "@/lib/display-datetime";
 import { formatNgn } from "@/lib/format-ngn";
+import type { MySubscriptionResponse } from "../types";
 
 export function formatBillingDate(dateString: string | null): string {
   if (!dateString) return "—";
@@ -34,4 +35,38 @@ export function getSubscriptionStatusBadgeVariant(
     default:
       return "secondary";
   }
+}
+
+export const formatBillingPeriodLabel = (period: string) =>
+  period.replace(/_/g, " ");
+
+/** The stored price is per billing period, whatever the field is called. */
+export function formatPlanPrice(
+  amount: string | number | null,
+  billingPeriod: string | null | undefined,
+): string {
+  const price = formatMonthlyPriceNgn(amount);
+  if (price === "—" || !billingPeriod) return price;
+  return `${price} / ${formatBillingPeriodLabel(billingPeriod)}`;
+}
+
+/** A cancelled plan that is still running until the paid period ends. */
+export const isPendingCancellation = (
+  data: MySubscriptionResponse | null | undefined,
+) =>
+  Boolean(
+    data?.subscription?.cancellationDate && !data.subscription.autoRenew,
+  );
+
+/**
+ * Nothing is due after a cancellation. During a trial the first payment falls
+ * due when the trial ends, not a period later as the stored date suggests.
+ */
+export function getNextPaymentLabel(data: MySubscriptionResponse): string {
+  if (isPendingCancellation(data)) return "—";
+  const sub = data.subscription;
+  if (!sub) return "—";
+  return formatBillingDate(
+    data.isTrial ? sub.trialEndDate : sub.nextPaymentDate,
+  );
 }

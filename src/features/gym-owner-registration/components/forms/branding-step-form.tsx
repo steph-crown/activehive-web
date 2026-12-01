@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { useBrandingStepMutation } from "@/features/gym-owner-registration/servi
 import { useGymOwnerRegistrationStore } from "@/store";
 import { MissingSessionCard } from "../missing-session-card";
 import { cn } from "@/lib/utils";
+import { useResubmitMode } from "../../hooks/use-resubmit-mode";
 import {
   brandingSchema,
   type BrandingFormValues,
@@ -30,17 +31,12 @@ export function BrandingStepForm({
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
   const sessionId = useGymOwnerRegistrationStore((state) => state.sessionId);
-  const setStepStatus = useGymOwnerRegistrationStore(
-    (state) => state.setStepStatus,
-  );
+  const isResubmitting = useResubmitMode();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  // const primaryColorRef = useRef<HTMLInputElement | null>(null);
-  // const secondaryColorRef = useRef<HTMLInputElement | null>(null);
   const { mutateAsync: submitBranding, isPending } = useBrandingStepMutation();
 
   const form = useForm<BrandingFormValues>({
-    // @ts-expect-error - Type inference issue with yup resolver and optional fields
-    resolver: yupResolver(brandingSchema),
+    resolver: yupResolver(brandingSchema) as unknown as Resolver<BrandingFormValues>,
     defaultValues: {
       primaryColor: "#FF5733",
       secondaryColor: "#1B1C1D",
@@ -59,117 +55,43 @@ export function BrandingStepForm({
         secondaryColor: data.secondaryColor || undefined,
         logo: data.logo,
       });
-      setStepStatus(2, "completed");
-      showSuccess("Branding saved", "Let's upload your documents next.");
+      showSuccess(
+        "Branding saved",
+        isResubmitting
+          ? "Resubmit your application when you're ready."
+          : "Let's upload your documents next.",
+      );
       form.reset();
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
-      navigate("/compliance-documents");
+      navigate(isResubmitting ? "/pending-approval" : "/compliance-documents");
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Unable to save branding."));
     }
   };
 
   const handleSkip = () => {
-    setStepStatus(2, "skipped");
-    navigate("/compliance-documents");
+    navigate(isResubmitting ? "/pending-approval" : "/compliance-documents");
   };
 
   return (
     <Form {...form}>
       <form
         className={cn("flex flex-col gap-6", className)}
-        // @ts-expect-error - Type inference issue with yup resolver
         onSubmit={form.handleSubmit(onSubmit)}
         {...props}
       >
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-bold">Step 2 · Gym branding</h1>
           <p className="text-muted-foreground text-sm text-balance">
-            Pick the colors for your workspace and upload the logo we'll show on
-            invoices and emails.
+            Upload the logo we'll show on invoices and emails.
           </p>
         </div>
         <div className="grid gap-6">
-          {/* <FormField
-            // @ts-expect-error - Type inference issue with yup resolver
-            control={form.control}
-            name="primaryColor"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Primary color</FormLabel>
-                <FormControl>
-                  <div className="relative">
-                    <Input
-                      ref={primaryColorRef}
-                      type="color"
-                      value={field.value}
-                      onChange={field.onChange}
-                      className="absolute opacity-0 w-0 h-0 pointer-events-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => primaryColorRef.current?.click()}
-                      className="flex items-center gap-3 w-full h-12 px-4 border border-input bg-background rounded-md hover:bg-accent hover:text-accent-foreground transition-colors"
-                    >
-                      <div
-                        className="size-8 rounded-full border-2 border-border shadow-sm"
-                        style={{ backgroundColor: field.value }}
-                      />
-                      <span className="text-sm text-muted-foreground">
-                        Click to select color
-                      </span>
-                    </button>
-                  </div>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
 
           <FormField
-            // @ts-expect-error - Type inference issue with yup resolver
-            control={form.control}
-            name="secondaryColor"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  Secondary color{" "}
-                  <span className="text-muted-foreground">(optional)</span>
-                </FormLabel>
-                <FormControl>
-                  <div className="relative">
-                    <Input
-                      ref={secondaryColorRef}
-                      type="color"
-                      value={field.value || "#1B1C1D"}
-                      onChange={field.onChange}
-                      className="absolute opacity-0 w-0 h-0 pointer-events-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => secondaryColorRef.current?.click()}
-                      className="flex items-center gap-3 w-full h-12 px-4 border border-input bg-background rounded-md hover:bg-accent hover:text-accent-foreground transition-colors"
-                    >
-                      <div
-                        className="size-8 rounded-full border-2 border-border shadow-sm"
-                        style={{ backgroundColor: field.value || "#1B1C1D" }}
-                      />
-                      <span className="text-sm text-muted-foreground">
-                        Click to select color
-                      </span>
-                    </button>
-                  </div>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          /> */}
-
-          <FormField
-            // @ts-expect-error - Type inference issue with yup resolver
-            control={form.control}
+                control={form.control}
             name="logo"
             render={({ field: { onChange, onBlur, name, ref } }) => (
               <FormItem>
@@ -216,7 +138,7 @@ export function BrandingStepForm({
               className="flex-1"
               onClick={handleSkip}
             >
-              Skip for now
+              {isResubmitting ? "Cancel" : "Skip for now"}
             </Button>
           </div>
         </div>

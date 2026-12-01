@@ -1,11 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { dashboardApi, type GymOwnerAnalyticsDashboardParams } from "./api";
 import type {
-  DashboardDocument,
   GymOwnerAnalyticsDashboard,
   MemberGrowthChartResponse,
   RevenueTrendChartResponse,
-  UserProfile,
   WeeklyAttendanceChartResponse,
   MemberMixChartResponse,
 } from "../types";
@@ -20,8 +18,6 @@ function analyticsParamsKey(params: GymOwnerAnalyticsDashboardParams) {
 
 export const dashboardQueryKeys = {
   all: ["dashboard"] as const,
-  documents: () => [...dashboardQueryKeys.all, "documents"] as const,
-  profile: () => [...dashboardQueryKeys.all, "profile"] as const,
   gymOwnerAnalyticsDashboard: (params: GymOwnerAnalyticsDashboardParams) =>
     [
       ...dashboardQueryKeys.all,
@@ -53,18 +49,6 @@ export const dashboardQueryKeys = {
       ...analyticsParamsKey(params),
     ] as const,
 };
-
-export const useDashboardDocumentsQuery = () =>
-  useQuery<DashboardDocument[]>({
-    queryKey: dashboardQueryKeys.documents(),
-    queryFn: () => dashboardApi.getDocuments(),
-  });
-
-export const useProfileQuery = () =>
-  useQuery<UserProfile>({
-    queryKey: dashboardQueryKeys.profile(),
-    queryFn: () => dashboardApi.getProfile(),
-  });
 
 export const useGymOwnerAnalyticsDashboardQuery = (
   params: GymOwnerAnalyticsDashboardParams = {},

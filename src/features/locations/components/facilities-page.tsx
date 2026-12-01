@@ -1,5 +1,6 @@
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { DataTable } from "@/components/molecules/data-table";
+import { QueryError } from "@/components/molecules/query-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,7 +34,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import * as React from "react";
 import { useToast } from "@/hooks/use-toast";
 import { yupResolver } from "@hookform/resolvers/yup";
-import { useForm } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
 import * as yup from "yup";
 import { Separator } from "@/components/ui/separator";
 import { formatDisplayDate } from "@/lib/display-datetime";
@@ -47,7 +48,7 @@ import {
 import type { Facility } from "../types";
 
 const facilitySchema = yup.object({
-  name: yup.string().required("Name is required"),
+  name: yup.string().trim().required("Name is required"),
   description: yup.string().optional(),
   image: yup.mixed<File>().optional(),
 });
@@ -129,7 +130,15 @@ export function FacilitiesPage() {
   );
 
   const { data: location } = useLocationQuery(id || "");
-  const { data: facilities, isLoading, refetch } = useFacilitiesQuery(id || "");
+  const {
+    data: facilities,
+    isLoading,
+    error,
+    refetch,
+  } = useFacilitiesQuery(id || "");
+  const [facilityToDelete, setFacilityToDelete] = React.useState<string | null>(
+    null,
+  );
   const { mutateAsync: createFacility, isPending: isCreating } =
     useCreateFacilityMutation(id || "");
   const { mutateAsync: updateFacility, isPending: isUpdating } =
@@ -138,7 +147,7 @@ export function FacilitiesPage() {
     useDeleteFacilityMutation(id || "");
 
   const form = useForm<FacilityFormValues>({
-    resolver: yupResolver(facilitySchema) as any,
+    resolver: yupResolver(facilitySchema) as unknown as Resolver<FacilityFormValues>,
     defaultValues: {
       name: "",
       description: "",
@@ -149,7 +158,7 @@ export function FacilitiesPage() {
   const handleCreate = async (data: FacilityFormValues) => {
     try {
       const formData = new FormData();
-      formData.append("name", data.name);
+      formData.append("name", data.name.trim());
       if (data.description) {
         formData.append("description", data.description);
       }
@@ -203,20 +212,17 @@ export function FacilitiesPage() {
     }
   };
 
-  const handleDelete = React.useCallback(
-    async (facilityId: string) => {
-      if (!confirm("Are you sure you want to delete this facility?")) return;
-
-      try {
-        await deleteFacility(facilityId);
-        showSuccess("Success", "Facility deleted successfully!");
-        refetch();
-      } catch (error) {
-        showError("Error", getApiErrorMessage(error, "Failed to delete facility."));
-      }
-    },
-    [deleteFacility, refetch, showSuccess, showError],
-  );
+  const confirmDelete = async () => {
+    if (!facilityToDelete) return;
+    try {
+      await deleteFacility(facilityToDelete);
+      showSuccess("Success", "Facility deleted successfully!");
+      setFacilityToDelete(null);
+      refetch();
+    } catch (error) {
+      showError("Error", getApiErrorMessage(error, "Failed to delete facility."));
+    }
+  };
 
   const handleView = React.useCallback((facility: Facility) => {
     setViewingFacility(facility);
@@ -235,12 +241,12 @@ export function FacilitiesPage() {
   );
 
   const columns = React.useMemo(
-    () => facilitiesColumns(handleView, handleEdit, handleDelete),
-    [handleView, handleEdit, handleDelete],
+    () => facilitiesColumns(handleView, handleEdit, setFacilityToDelete),
+    [handleView, handleEdit],
   );
 
   const isModalOpen = isCreateModalOpen || !!editingFacility;
-  const isPending = isCreating || isUpdating || isDeleting;
+  const isPending = isCreating || isUpdating;
 
   const getImageUrl = (imagePath: string | null): string | null => {
     if (!imagePath) return null;
@@ -275,14 +281,22 @@ export function FacilitiesPage() {
         </div>
 
         <div className="px-4 lg:px-6">
-          <DataTable
-            data={facilities || []}
-            columns={columns}
-            enableTabs={false}
-            getRowId={(row) => row.id}
-            emptyMessage="No facilities found."
-            isLoading={isLoading}
-          />
+          {error ? (
+            <QueryError
+              title="We couldn't load facilities"
+              error={error}
+              onRetry={() => void refetch()}
+            />
+          ) : (
+            <DataTable
+              data={facilities || []}
+              columns={columns}
+              enableTabs={false}
+              getRowId={(row) => row.id}
+              emptyMessage="No facilities found."
+              isLoading={isLoading}
+            />
+          )}
         </div>
       </div>
 
@@ -377,6 +391,38 @@ export function FacilitiesPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog
+        open={facilityToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) setFacilityToDelete(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete this facility?</DialogTitle>
+            <DialogDescription>
+              It will be removed from this location.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={isDeleting}
+              onClick={() => setFacilityToDelete(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              loading={isDeleting}
+              onClick={() => void confirmDelete()}
+            >
+              Delete facility
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Create/Edit Facility Modal */}
       <Dialog
         open={isModalOpen}
@@ -448,7 +494,9 @@ export function FacilitiesPage() {
               <FormField
                 control={form.control}
                 name="image"
-                render={({ field: { value, onChange, ...field } }) => (
+                // A file input must not receive `value`, so it is dropped from the spread.
+                // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                render={({ field: { value: _value, onChange, ...field } }) => (
                   <FormItem>
                     <FormLabel>Image (Optional)</FormLabel>
                     {editingFacility?.image && (
@@ -475,11 +523,14 @@ export function FacilitiesPage() {
                         {...field}
                         onChange={(e) => {
                           const file = e.target.files?.[0];
-                          if (file && file.size <= 5 * 1024 * 1024) {
-                            onChange(file);
-                          } else if (file) {
+                          if (file && file.size > 5 * 1024 * 1024) {
+                            // Clear both, so what's shown is what's submitted.
+                            e.target.value = "";
+                            onChange(undefined);
                             showError("Error", "Image must be 5MB or less");
+                            return;
                           }
+                          onChange(file);
                         }}
                       />
                     </FormControl>

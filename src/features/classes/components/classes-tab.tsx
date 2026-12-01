@@ -1,3 +1,4 @@
+import { useEffectiveLocationFilter } from "@/hooks/use-selected-location";
 import { DataTable } from "@/components/molecules/data-table";
 import { TableFilterBar } from "@/components/molecules/table-filter-bar";
 import { Badge } from "@/components/ui/badge";
@@ -20,18 +21,14 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { useLocationsQuery } from "@/features/locations/services";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { IconDotsVertical } from "@tabler/icons-react";
 import { type ColumnDef } from "@tanstack/react-table";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useClassesQuery, useDeleteClassMutation } from "../services";
 import type { Class } from "../types";
+import { QueryError } from "@/components/molecules/query-error";
+import { isCancelledSession, splitSessions } from "../lib/sessions";
 import { formatScheduleSessionLabel } from "../utils/format-schedule-display";
 import {
   AssignTrainerModal,
@@ -78,7 +75,7 @@ const createClassesColumns = (
       const location = row.original.location;
       return (
         <div className="text-sm">
-          {location?.locationName || "All Locations"}
+          {location?.locationName || "Gym-level"}
         </div>
       );
     },
@@ -100,26 +97,22 @@ const createClassesColumns = (
   },
   {
     id: "schedules",
-    header: "Schedules",
+    header: "Next session",
     cell: ({ row }) => {
-      const active = (row.original.schedules ?? []).filter((s) => s.isActive);
-      if (active.length === 0) {
-        return <span className="text-muted-foreground text-sm">—</span>;
+      const { upcoming } = splitSessions(row.original.schedules ?? []);
+      const next = upcoming.filter((s) => !isCancelledSession(s));
+      if (next.length === 0) {
+        return (
+          <span className="text-muted-foreground text-sm">None upcoming</span>
+        );
       }
-      const text = active.map((s) => formatScheduleSessionLabel(s)).join(", ");
       return (
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <code className="bg-muted max-w-[13rem] cursor-default truncate rounded px-1.5 py-0.5 font-mono text-xs block">
-                {text}
-              </code>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-xs whitespace-normal">
-              {text}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <div className="text-sm">
+          {formatScheduleSessionLabel(next[0])}
+          {next.length > 1 ? (
+            <span className="text-muted-foreground"> +{next.length - 1} more</span>
+          ) : null}
+        </div>
       );
     },
   },
@@ -198,7 +191,10 @@ export function ClassesTab({
 }: Readonly<ClassesTabProps>) {
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
-  const [locationFilter, setLocationFilter] = React.useState("all");
+  const [localLocationFilter, setLocationFilter] = React.useState("all");
+  const locationFilter = useEffectiveLocationFilter(
+    localLocationFilter,
+  );
   const [searchQuery, setSearchQuery] = React.useState("");
   const [assigningClass, setAssigningClass] = React.useState<Class | null>(
     null,
@@ -212,6 +208,7 @@ export function ClassesTab({
   const {
     data: classes,
     isLoading,
+    error,
     refetch,
   } = useClassesQuery(effectiveLocationId);
   const { mutateAsync: deleteClass, isPending: isDeleting } =
@@ -281,14 +278,22 @@ export function ClassesTab({
         locationDisabled={locationsLoading}
       />
 
-      <DataTable
-        data={filteredClasses}
-        columns={columns}
-        enableTabs={false}
-        getRowId={(row) => row.id}
-        emptyMessage="No classes found."
-        isLoading={isLoading}
-      />
+      {error ? (
+        <QueryError
+          title="We couldn't load classes"
+          error={error}
+          onRetry={() => void refetch()}
+        />
+      ) : (
+        <DataTable
+          data={filteredClasses}
+          columns={columns}
+          enableTabs={false}
+          getRowId={(row) => row.id}
+          emptyMessage="No classes found."
+          isLoading={isLoading}
+        />
+      )}
 
       <CreateClassModal
         open={isCreateModalOpen}
@@ -340,7 +345,8 @@ export function ClassesTab({
               <span className="text-foreground font-medium">
                 {deleteTarget?.name}
               </span>{" "}
-              will be permanently removed. This cannot be undone.
+              will be permanently removed. This cannot be undone. A class with
+              bookings or linked plans can't be deleted.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0">

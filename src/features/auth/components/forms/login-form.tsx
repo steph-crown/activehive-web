@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { isAxiosError } from "axios";
+import { isDashboardRole } from "@/features/access/lib/permissions";
+import { authApi } from "../../services/api";
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
@@ -40,20 +43,29 @@ const resolveSession = (response: AuthResponse) => {
     response.data?.access_token ??
     response.data?.accessToken;
 
+  const refreshToken = response.refreshToken ?? response.data?.refreshToken;
   const user = response.user ?? response.data?.user;
 
   if (!token || !user) {
     throw new Error(response.message ?? "Invalid login response from server");
   }
 
-  return { token, user };
+  return { token, refreshToken, user };
 };
+
+/** A rejected owner whose account is inactive gets the reason in the 401 body. */
+const getRejectionReason = (error: unknown) =>
+  isAxiosError<{ applicationStatus?: string; rejectionReason?: string }>(error) &&
+  error.response?.data?.applicationStatus === "rejected"
+    ? error.response.data.rejectionReason
+    : undefined;
 
 export function LoginForm({
   className,
   ...props
 }: React.ComponentProps<"form">) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { showSuccess, showError } = useToast();
   const { mutateAsync: login, isPending } = useLoginMutation();
   const setSession = useAuthStore((state) => state.setSession);
@@ -71,24 +83,37 @@ export function LoginForm({
     try {
       const response = await login(data);
       const session = resolveSession(response);
+      const { role, status } = session.user;
 
-      // Check if user status is pending
-      if (session.user?.status === "pending") {
-        setSession(session);
-        showSuccess("Login successful", "Your account is pending approval.");
-        navigate("/pending-approval");
-        form.reset();
+      if (!isDashboardRole(role)) {
+        // End the server session we just opened; this app can't use it.
+        if (session.refreshToken) {
+          void authApi.logout(session.refreshToken).catch(() => undefined);
+        }
+        showError(
+          "This app is for gym owners and staff",
+          "Members and trainers sign in with the ActiveHive mobile app.",
+        );
         return;
       }
 
       setSession(session);
+
+      if (status === "pending" || status === "rejected") {
+        navigate("/pending-approval", { replace: true });
+        return;
+      }
+
       showSuccess("Success", "Login successful");
-      navigate("/dashboard");
-      form.reset();
+      const from = (location.state as { from?: string } | null)?.from;
+      navigate(from ?? "/dashboard", { replace: true });
     } catch (error) {
+      const reason = getRejectionReason(error);
       showError(
         "Unable to sign in",
-        getApiErrorMessage(error, "Unable to sign in. Please try again."),
+        reason
+          ? `Your gym application was rejected: ${reason}`
+          : getApiErrorMessage(error, "Unable to sign in. Please try again."),
       );
     }
   };
@@ -114,7 +139,7 @@ export function LoginForm({
               <FormItem>
                 <FormLabel>Email</FormLabel>
                 <FormControl>
-                  <Input type="email" placeholder="ade@mail.com" {...field} />
+                  <Input type="email" autoComplete="email" placeholder="ade@mail.com" {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -140,6 +165,7 @@ export function LoginForm({
                     <Input
                       type={showPassword ? "text" : "password"}
                       placeholder="Enter password"
+                      autoComplete="current-password"
                       className="pr-11"
                       {...field}
                     />
@@ -173,38 +199,6 @@ export function LoginForm({
             Login
           </Button>
 
-          {/* <div className="after:border-border relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t">
-            <span className="bg-background text-muted-foreground relative z-10 px-2">
-              Or continue with
-            </span>
-          </div>
-
-          <Button
-            variant="outline"
-            className="w-full hover:scale-105"
-            size={"lg"}
-            type="button"
-          >
-            <svg viewBox="0 0 24 24" className="mr-3 size-5">
-              <path
-                fill="#4285F4"
-                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-              />
-            </svg>
-            Login with Google
-          </Button> */}
         </div>
         <div className="text-center text-sm">
           Don&apos;t have an account?{" "}

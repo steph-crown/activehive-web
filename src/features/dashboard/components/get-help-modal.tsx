@@ -7,6 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { IconPhone, IconMail } from "@tabler/icons-react";
+import { SUPPORT_EMAIL } from "@/lib/urls";
 
 interface GetHelpModalProps {
   open: boolean;
@@ -42,9 +43,9 @@ export function GetHelpModal({ open, onOpenChange }: GetHelpModalProps) {
                 className="w-full justify-start"
                 asChild
               >
-                <a href="mailto:mail@activehive.com">
+                <a href={`mailto:${SUPPORT_EMAIL}`}>
                   <IconMail className="h-4 w-4 " />
-                  mail@activehive.com
+                  {SUPPORT_EMAIL}
                 </a>
               </Button>
             </div>

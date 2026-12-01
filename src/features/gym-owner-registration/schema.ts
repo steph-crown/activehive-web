@@ -1,4 +1,6 @@
 import * as yup from "yup";
+import { passwordSchema } from "@/features/auth/lib/password-rules";
+import { toDateKey } from "@/lib/display-datetime";
 import { NIGERIA_GOVERNMENT_ID_TYPE_VALUES } from "./constants/nigeria-government-id-types";
 
 // Step 1: Signup schema
@@ -10,14 +12,7 @@ export const signupSchema = yup.object({
     .string()
     .email("Please enter a valid email address")
     .required("Email is required"),
-  password: yup
-    .string()
-    .required("Password is required")
-    .min(8, "Password must be at least 8 characters")
-    .matches(
-      /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/,
-      "Password must contain at least one uppercase letter, one lowercase letter, and one number",
-    ),
+  password: passwordSchema,
   confirmPassword: yup
     .string()
     .required("Please confirm your password")
@@ -57,75 +52,64 @@ export const brandingSchema = yup.object({
 });
 
 // Step 3: Documents schema
+/** Matches the API: JPEG, PNG or PDF, up to 10 MB. */
+export const DOCUMENT_MIME_TYPES = ["image/png", "image/jpeg", "application/pdf"];
+export const DOCUMENT_ACCEPT = ".png,.jpg,.jpeg,.pdf";
+const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const ADDRESS_PROOF_MAX_AGE_MONTHS = 3;
+const MAX_ADDITIONAL_DOCUMENTS = 10;
+
+export const earliestAddressProofDate = (today = new Date()) =>
+  toDateKey(
+    new Date(
+      today.getFullYear(),
+      today.getMonth() - ADDRESS_PROOF_MAX_AGE_MONTHS,
+      today.getDate(),
+    ),
+  );
+
+const documentFile = () =>
+  yup
+    .mixed<File>()
+    .test(
+      "fileSize",
+      "File size must be 10MB or less",
+      (value) => !value || value.size <= DOCUMENT_MAX_BYTES,
+    )
+    .test(
+      "fileType",
+      "File must be PNG, JPG or PDF",
+      (value) => !value || DOCUMENT_MIME_TYPES.includes(value.type),
+    );
+
 export const documentsSchema = yup.object({
   companyRegNo: yup
     .string()
+    .trim()
     .required("Company registration number is required"),
-  governmentId: yup
-    .mixed<File>()
-    .required("Government ID is required")
-    .test("fileSize", "File size must be less than 5MB", (value) => {
-      if (!value) return false;
-      return value.size <= 5 * 1024 * 1024;
-    })
-    .test("fileType", "File must be PNG, JPG, PDF, or DOCX", (value) => {
-      if (!value) return false;
-      return [
-        "image/png",
-        "image/jpeg",
-        "image/gif",
-        "image/webp",
-        "application/pdf",
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      ].includes(value.type);
-    }),
+  governmentId: documentFile().required("Government ID is required"),
   governmentIdType: yup
     .string()
     .oneOf(NIGERIA_GOVERNMENT_ID_TYPE_VALUES, "Invalid government ID type")
     .required("Government ID type is required"),
-  addressProof: yup
-    .mixed<File>()
-    .required("Address proof is required")
-    .test("fileSize", "File size must be less than 5MB", (value) => {
-      if (!value) return false;
-      return value.size <= 5 * 1024 * 1024;
-    })
-    .test("fileType", "File must be PNG, JPG, PDF, or DOCX", (value) => {
-      if (!value) return false;
-      return [
-        "image/png",
-        "image/jpeg",
-        "image/gif",
-        "image/webp",
-        "application/pdf",
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      ].includes(value.type);
-    }),
-  addressProofDate: yup.string().required("Address proof date is required"),
+  addressProof: documentFile().required("Address proof is required"),
+  addressProofDate: yup
+    .string()
+    .required("Address proof date is required")
+    .test(
+      "not-future",
+      "The date can't be in the future",
+      (value) => !value || value <= toDateKey(new Date()),
+    )
+    .test(
+      "recent",
+      `Address proof must be less than ${ADDRESS_PROOF_MAX_AGE_MONTHS} months old`,
+      (value) => !value || value >= earliestAddressProofDate(),
+    ),
   additionalDocuments: yup
     .array()
-    .of(
-      yup
-        .mixed<File>()
-        .test("fileSize", "File size must be less than 5MB", (value) => {
-          if (!value) return true;
-          return value.size <= 5 * 1024 * 1024;
-        })
-        .test("fileType", "File must be PNG, JPG, PDF, or DOCX", (value) => {
-          if (!value) return true;
-          return [
-            "image/png",
-            "image/jpeg",
-            "image/gif",
-            "image/webp",
-            "application/pdf",
-            "application/msword",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          ].includes(value.type);
-        }),
-    )
+    .of(documentFile())
+    .max(MAX_ADDITIONAL_DOCUMENTS, "Add up to 10 additional documents")
     .optional(),
 });
 

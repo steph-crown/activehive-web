@@ -14,6 +14,7 @@ export type MembershipPlan = {
   hasTrialPeriod: boolean;
   trialPeriodDays: number | null;
   classesPerWeek: number | null;
+  promoCodes?: PromoCode[];
   location?: {
     id: string;
     locationName: string;
@@ -63,7 +64,7 @@ export type UpdateMembershipPlanPayload = {
 };
 
 export type DuplicateMembershipPlanPayload = {
-  locationId: string;
+  targetLocationId: string;
 };
 
 export type PromoCode = {
@@ -91,6 +92,11 @@ export type TogglePromoCodePayload = {
   isActive: boolean;
 };
 
-export type MembershipPlanWithPromoCodes = MembershipPlan & {
-  promoCodes?: PromoCode[];
+export type MembershipPlanWithPromoCodes = MembershipPlan;
+
+export type PromoValidationResult = {
+  valid: boolean;
+  message?: string;
+  discountAmount?: number;
+  finalPrice?: number;
 };

@@ -13,6 +13,9 @@ import {
   staffFullName,
   staffLastName,
   staffPhone,
+  staffDisplayStatus,
+  staffEffectivePermissions,
+  staffStatusVariant,
 } from "../lib/staff-display";
 import type { Staff } from "../types";
 import { formatDisplayDate } from "@/lib/display-datetime";
@@ -29,6 +32,9 @@ export function ViewStaffModal({
   staff,
 }: ViewStaffModalProps) {
   if (!staff) return null;
+
+  const status = staffDisplayStatus(staff);
+  const permissions = staffEffectivePermissions(staff);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -107,17 +113,8 @@ export function ViewStaffModal({
             <p className="text-sm font-medium text-muted-foreground mb-2">
               Status
             </p>
-            <Badge
-              variant={
-                staff.status === "active"
-                  ? "default"
-                  : staff.status === "terminated"
-                  ? "destructive"
-                  : "secondary"
-              }
-              className="capitalize"
-            >
-              {staff.status}
+            <Badge variant={staffStatusVariant(status)} className="capitalize">
+              {status}
             </Badge>
           </div>
 
@@ -157,35 +154,26 @@ export function ViewStaffModal({
             </div>
           </div>
 
-          {(staff.permissions?.length || staff.permissionIds?.length) ? (
+          {permissions.length > 0 ? (
             <>
               <Separator />
               <div>
                 <p className="text-sm font-medium text-muted-foreground mb-2">
-                  Permissions (
-                  {staff.permissions?.length ?? staff.permissionIds?.length ?? 0}
-                  )
+                  Permissions ({permissions.length})
                 </p>
-                {staff.permissions && staff.permissions.length > 0 ? (
-                  <ul className="max-h-48 space-y-2 overflow-y-auto text-sm">
-                    {staff.permissions.map((p) => (
-                      <li key={p.id}>
-                        <span className="font-medium">{p.name}</span>
-                        {p.description ? (
-                          <span className="text-muted-foreground">
-                            {" "}
-                            — {p.description}
-                          </span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-muted-foreground text-sm">
-                    {staff.permissionIds?.length ?? 0} permission(s) assigned
-                    (details not loaded).
-                  </p>
-                )}
+                <ul className="max-h-48 space-y-2 overflow-y-auto text-sm">
+                  {permissions.map((p) => (
+                    <li key={p.id}>
+                      <span className="font-medium">{p.name}</span>
+                      {p.description ? (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          — {p.description}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
               </div>
             </>
           ) : null}

@@ -32,7 +32,22 @@ export type SessionStatusResponse = {
   sessionId: string;
   currentStep: number;
   emailVerified: boolean;
-  completedSteps: number[];
+  completed: boolean;
+  stepsCompleted: {
+    step1: boolean;
+    step2: boolean;
+    step3: boolean;
+    step4: boolean;
+    step5: boolean;
+    step6: boolean;
+  };
+};
+
+export type MySessionResponse = {
+  sessionId: string;
+  email: string;
+  gymName: string;
+  completed: boolean;
 };
 
 export type BrandingPayload = {
@@ -78,10 +93,4 @@ export type CompleteRegistrationPayload = {
 
 export type GenericMessageResponse = {
   message: string;
-};
-
-export type ApplicationStatusResponse = {
-  sessionId: string;
-  status: string;
-  subscriptionTrialEndsOn?: string;
 };

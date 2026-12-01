@@ -97,7 +97,9 @@ export function UploadLocationImageModal({
             <FormField
               control={form.control}
               name="image"
-              render={({ field: { value, onChange, ...field } }) => (
+              // A file input must not receive `value`, so it is dropped from the spread.
+              // eslint-disable-next-line @typescript-eslint/no-unused-vars
+              render={({ field: { value: _value, onChange, ...field } }) => (
                 <FormItem>
                   <FormLabel>Image</FormLabel>
                   <FormControl>

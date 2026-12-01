@@ -6,6 +6,8 @@ export type InlineLabeledDateFieldProps = {
   value: string;
   onChange: (value: string) => void;
   className?: string;
+  min?: string;
+  max?: string;
 };
 
 export function InlineLabeledDateField({
@@ -14,6 +16,8 @@ export function InlineLabeledDateField({
   value,
   onChange,
   className,
+  min,
+  max,
 }: Readonly<InlineLabeledDateFieldProps>) {
   return (
     <div
@@ -33,6 +37,8 @@ export function InlineLabeledDateField({
         id={id}
         type="date"
         value={value}
+        min={min}
+        max={max}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
           "min-w-0 flex-1 border-0 bg-transparent p-0 text-sm shadow-none outline-none",

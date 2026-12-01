@@ -116,4 +116,8 @@ export type CheckInsStatsResponse = {
   activeCheckIns: number;
   checkInsByLocation: CheckInsByLocationStat[];
   checkInsByDate: CheckInsByDateStat[];
+  /** Members currently checked in who haven't finished onboarding. */
+  incompleteCheckIns: number;
+  peakHour: { hour: number; count: number; timeRange: string } | null;
+  weeklyAttendance: { dayOfWeek: number; dayName: string; count: number }[];
 };

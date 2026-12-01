@@ -7,6 +7,7 @@ import type {
   TrainerListItem,
   TrainersListParams,
   TrainerSpecialty,
+  UpdateTrainerPayload,
 } from "../types";
 
 const trainersPath = "/api/trainers";
@@ -39,6 +40,17 @@ export const trainersApi = {
     }
     return apiClient.post<unknown>(trainersPath, body);
   },
+
+  update: (id: string, payload: UpdateTrainerPayload): Promise<unknown> =>
+    apiClient.put<unknown>(`${trainersPath}/${id}`, payload),
+
+  addLocations: (id: string, locationIds: string[]): Promise<unknown> =>
+    apiClient.post<unknown>(`${trainersPath}/${id}/locations`, { locationIds }),
+
+  removeLocations: (id: string, locationIds: string[]): Promise<unknown> =>
+    apiClient.delete<unknown>(`${trainersPath}/${id}/locations`, {
+      data: { locationIds },
+    }),
 
   assignTrainer: (payload: AssignTrainerToMemberPayload): Promise<unknown> => {
     const body: Record<string, string> = {

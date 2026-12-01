@@ -18,16 +18,10 @@ import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { useToast } from "@/hooks/use-toast";
 import { useResetPasswordMutation } from "../../services";
 import { Eye, EyeOff } from "lucide-react";
+import { passwordSchema } from "../../lib/password-rules";
 
 const resetPasswordSchema = yup.object({
-  newPassword: yup
-    .string()
-    .required("Password is required")
-    .min(8, "Password must be at least 8 characters")
-    .matches(
-      /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/,
-      "Password must contain at least one uppercase letter, one lowercase letter, and one number",
-    ),
+  newPassword: passwordSchema,
   confirmPassword: yup
     .string()
     .required("Please confirm your password")

@@ -15,7 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
 import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import * as React from "react";
 import {
   useClassQuery,
@@ -32,11 +32,11 @@ import { ReuseClassModal } from "./reuse-class-modal";
 import { UpdateClassModal } from "./update-class-modal";
 import type { Class } from "../types";
 import { formatDisplayDate } from "@/lib/display-datetime";
+import { QueryError } from "@/components/molecules/query-error";
+import { formatPlanDuration } from "@/features/membership-plans/constants/durations";
+import { isCancelledSession, splitSessions } from "../lib/sessions";
+import { SessionsCard } from "./sessions-card";
 import { formatNgn } from "@/lib/format-ngn";
-import {
-  formatScheduleDateOnly,
-  formatScheduleTimeRange12h,
-} from "../utils/format-schedule-display";
 
 function LabeledRow({ label, value }: { label: string; value: string }) {
   return (
@@ -91,7 +91,7 @@ function ClassDetailsCards({ classItem }: { classItem: Class }) {
           />
           <LabeledRow
             label="Location"
-            value={dash(classItem.location?.locationName) || "Gym-level"}
+            value={classItem.location?.locationName ?? "Gym-level"}
           />
           <LabeledRow
             label="Trainer"
@@ -145,7 +145,7 @@ function ClassDetailsCards({ classItem }: { classItem: Class }) {
         </div>
       </Card>
 
-      <SchedulesCard classItem={classItem} />
+      <SessionsCard classItem={classItem} />
       {(classItem.plans ?? []).length > 0 && (
         <div className="lg:col-span-2">
           <PlansCard classItem={classItem} />
@@ -174,8 +174,8 @@ function PlansCard({ classItem }: { classItem: Class }) {
             >
               <div>
                 <p className="text-sm font-medium">{plan.name}</p>
-                <p className="text-muted-foreground text-xs capitalize">
-                  {plan.duration} · {formatNgn(plan.price)}
+                <p className="text-muted-foreground text-xs">
+                  {formatPlanDuration(plan.duration)} · {formatNgn(plan.price)}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -197,99 +197,41 @@ function PlansCard({ classItem }: { classItem: Class }) {
 function ClassReportCard({ classId }: { classId: string }) {
   const {
     data: report,
-    isLoading: reportLoading,
-    isError,
+    isLoading,
+    error,
+    refetch,
   } = useClassReportQuery(classId);
 
   return (
-    <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
+    <Card className="rounded-md bg-card p-6 shadow-none">
       <h2 className="text-xl font-semibold">Class report</h2>
       <p className="text-muted-foreground text-xs">
-        Sessions, bookings, attendance, and revenue for this class.
+        Session counts for this class. Booking, attendance and revenue figures
+        aren't available yet.
       </p>
-      {reportLoading ? (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-          {Array.from({ length: 5 }, (_, i) => (
+      {isLoading ? (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
             <Skeleton key={i} className="h-16 w-full rounded-md" />
           ))}
         </div>
-      ) : isError || !report ? (
-        <p className="text-muted-foreground text-sm">
-          Report could not be loaded.
-        </p>
+      ) : error || !report ? (
+        <QueryError
+          title="Report could not be loaded"
+          error={error}
+          onRetry={() => void refetch()}
+        />
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <LabeledRow label="Total sessions" value={String(report.totalSessions)} />
+          <LabeledRow label="Upcoming" value={String(report.upcomingSessions)} />
+          <LabeledRow label="Past" value={String(report.pastSessions)} />
           <LabeledRow
-            label="Total sessions"
-            value={String(report.totalSessions ?? 0)}
-          />
-          <LabeledRow
-            label="Total bookings"
-            value={String(report.totalBookings ?? 0)}
-          />
-          <LabeledRow
-            label="Total attendance"
-            value={String(report.totalAttendance ?? 0)}
-          />
-          <LabeledRow
-            label="Avg. attendance"
-            value={String(report.averageAttendance ?? 0)}
-          />
-          <LabeledRow
-            label="Revenue"
-            value={formatNgn(report.revenue ?? 0)}
+            label="Capacity per session"
+            value={String(report.averageCapacity)}
           />
         </div>
       )}
-    </Card>
-  );
-}
-
-function SchedulesCard({ classItem }: { classItem: Class }) {
-  return (
-    <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
-      <h2 className="text-xl font-semibold">Schedules</h2>
-      <p className="text-muted-foreground text-xs">
-        Upcoming and recurring session times.
-      </p>
-      <div className="space-y-2">
-        {(classItem.schedules ?? []).length === 0 ? (
-          <p className="text-muted-foreground text-sm">No schedules yet.</p>
-        ) : (
-          (classItem.schedules ?? []).map((schedule) => (
-            <div
-              key={schedule.id}
-              className="flex flex-col gap-3 rounded-md border border-[#F4F4F4] p-3 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div>
-                <p className="text-sm font-medium">
-                  {formatScheduleDateOnly(schedule.date)}
-                </p>
-                <p className="text-muted-foreground text-xs">
-                  {formatScheduleTimeRange12h(
-                    schedule.startTime,
-                    schedule.endTime,
-                  )}
-                </p>
-                {schedule.notes ? (
-                  <p className="text-muted-foreground mt-1 text-xs">
-                    {schedule.notes}
-                  </p>
-                ) : null}
-              </div>
-              <Button variant="outline" size="sm" className="border-[#F4F4F4]" asChild>
-                <Link
-                  to={`/dashboard/classes/${classItem.id}?${new URLSearchParams({
-                    classScheduleId: schedule.id,
-                  }).toString()}`}
-                >
-                  View attendance
-                </Link>
-              </Button>
-            </div>
-          ))
-        )}
-      </div>
     </Card>
   );
 }
@@ -313,7 +255,12 @@ export function ClassDetailsPage() {
   const [isAddAttendanceOpen, setIsAddAttendanceOpen] = React.useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
 
-  const { data: classItem, isLoading, refetch } = useClassQuery(id || "");
+  const {
+    data: classItem,
+    isLoading,
+    error,
+    refetch,
+  } = useClassQuery(id || "");
   const { mutateAsync: deleteClass, isPending: isDeleting } =
     useDeleteClassMutation();
 
@@ -390,7 +337,11 @@ export function ClassDetailsPage() {
       <DashboardLayout>
         <div className="px-4 py-6 lg:px-6">
           <Card className="rounded-md border-[#F4F4F4] p-6 shadow-none">
-            <p className="text-muted-foreground text-sm">Class not found.</p>
+            <QueryError
+              title="We couldn't load this class"
+              error={error}
+              onRetry={() => void refetch()}
+            />
             <Button
               variant="outline"
               className="mt-4"
@@ -403,6 +354,11 @@ export function ClassDetailsPage() {
       </DashboardLayout>
     );
   }
+
+  // Attendance can only be taken once a session has started.
+  const canTakeAttendance = splitSessions(classItem.schedules ?? []).past.some(
+    (session) => !isCancelledSession(session),
+  );
 
   return (
     <DashboardLayout>
@@ -418,11 +374,11 @@ export function ClassDetailsPage() {
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
               <Button
                 onClick={() => setIsAddAttendanceOpen(true)}
-                disabled={(classItem.schedules ?? []).length === 0}
+                disabled={!canTakeAttendance}
                 title={
-                  (classItem.schedules ?? []).length === 0
-                    ? "Add a schedule before recording attendance"
-                    : undefined
+                  canTakeAttendance
+                    ? undefined
+                    : "Attendance opens once a session has started"
                 }
               >
                 Add attendance
@@ -482,9 +438,9 @@ export function ClassDetailsPage() {
                   Danger zone
                 </h2>
                 <p className="text-muted-foreground mt-1 max-w-xl text-sm">
-                  Deleting removes this class and its schedules. Members and
-                  history may still appear in other reports depending on your
-                  backend.
+                  Deleting removes this class and its sessions. A class that has
+                  bookings or linked membership plans can't be deleted; set it to
+                  inactive under Update instead.
                 </p>
                 <Button
                   type="button"

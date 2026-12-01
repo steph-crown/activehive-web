@@ -23,6 +23,8 @@ type MemberSearchDropdownProps = {
   locationId?: string;
   disabled?: boolean;
   className?: string;
+  /** Only members whose membership is active, e.g. for check-in. */
+  activeOnly?: boolean;
 };
 
 function memberLabel(sub: MemberSubscription): string {
@@ -39,6 +41,7 @@ export function MemberSearchDropdown({
   locationId,
   disabled = false,
   className,
+  activeOnly = false,
 }: MemberSearchDropdownProps) {
   const [open, setOpen] = useState(false);
   const [inputValue, setInputValue] = useState("");
@@ -54,7 +57,7 @@ export function MemberSearchDropdown({
     if (!value) setSelectedLabel("");
   }, [value]);
 
-  const { data: members = [], isLoading } = useMembersQuery(locationId, {
+  const { data: members = [], isLoading, isError } = useMembersQuery(locationId, {
     search: debouncedSearch || undefined,
     enabled: open,
   });
@@ -62,11 +65,12 @@ export function MemberSearchDropdown({
   const uniqueMembers = useMemo(() => {
     const seen = new Set<string>();
     return members.filter((m) => {
+      if (activeOnly && m.status !== "active") return false;
       if (seen.has(m.memberId)) return false;
       seen.add(m.memberId);
       return true;
     });
-  }, [members]);
+  }, [members, activeOnly]);
 
   const handleSelect = (sub: MemberSubscription) => {
     setSelectedLabel(memberLabel(sub));
@@ -135,6 +139,10 @@ export function MemberSearchDropdown({
             <p className="text-muted-foreground px-2 py-3 text-center text-sm">
               Loading…
             </p>
+          ) : isError ? (
+            <p className="text-destructive px-2 py-3 text-center text-sm">
+              Couldn't load members. Close and try again.
+            </p>
           ) : uniqueMembers.length > 0 ? (
             uniqueMembers.map((sub) => (
               <DropdownMenuItem
@@ -153,7 +161,7 @@ export function MemberSearchDropdown({
             ))
           ) : (
             <p className="text-muted-foreground px-2 py-3 text-center text-sm">
-              {debouncedSearch ? "No members found" : "Type to search members"}
+              {debouncedSearch ? "No members found" : "No members yet"}
             </p>
           )}
         </div>

@@ -46,7 +46,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
     <div className="grid min-h-svh lg:grid-cols-2">
       <div className="flex flex-col gap-10 p-6 md:p-10">
         <div className="flex justify-center gap-2 md:justify-start">
-          <Logo />
+          <Logo className="text-foreground" />
         </div>
         <div className="flex flex-[0.8] items-center justify-center">
           <div className="w-full max-w-sm">

@@ -1,17 +1,12 @@
 import { apiClient } from "@/lib/api-client";
 import type {
-  DashboardDocument,
   GymOwnerAnalyticsDashboard,
   MemberGrowthChartResponse,
   RevenueTrendChartResponse,
-  UserProfile,
   WeeklyAttendanceChartResponse,
   MemberMixChartResponse,
 } from "../types";
-import mockData from "./data.json";
 
-const basePath = "/dashboard/documents";
-const profilePath = "/api/profile";
 const gymOwnerAnalyticsDashboardPath = "/api/gym-owner/analytics/dashboard";
 const memberGrowthChartPath =
   "/api/gym-owner/analytics/charts/member-growth";
@@ -84,14 +79,4 @@ export const dashboardApi = {
     apiClient.getBlob(exportAnalyticsCsvPath, {
       params: analyticsQueryParams(params),
     }),
-
-  getDocuments: async (): Promise<DashboardDocument[]> => {
-    try {
-      return await apiClient.get<DashboardDocument[]>(basePath);
-    } catch {
-      return mockData;
-    }
-  },
-  getProfile: (): Promise<UserProfile> =>
-    apiClient.get<UserProfile>(profilePath),
 };

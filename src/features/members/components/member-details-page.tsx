@@ -10,9 +10,9 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
+import { useAccess } from "@/features/access/hooks/use-access";
 import { useMemberByIdQuery } from "../services";
 import type { GymMemberDetail } from "../types";
-import { withMemberDetailDemoData } from "../lib/member-detail-demo-data";
 import { MemberDetailTabPanels } from "./member-detail-tab-panels";
 
 function dash(v: string | null | undefined): string {
@@ -89,6 +89,7 @@ const TAB_ITEMS = [
 
 export function MemberDetailsPage() {
   const navigate = useNavigate();
+  const { isOwner } = useAccess();
   const { id } = useParams<{ id: string }>();
   const { data: detail, isLoading, isError, error } = useMemberByIdQuery(id);
 
@@ -115,12 +116,14 @@ export function MemberDetailsPage() {
                 : "Member details, membership, and activity"}
             </p>
           </div>
-          <Button
-            onClick={() => id && navigate(`/dashboard/members/${id}/edit`)}
-            disabled={!id}
-          >
-            Edit member
-          </Button>
+          {isOwner ? (
+            <Button
+              onClick={() => id && navigate(`/dashboard/members/${id}/edit`)}
+              disabled={!id}
+            >
+              Edit member
+            </Button>
+          ) : null}
         </div>
 
         {isLoading && (
@@ -162,9 +165,6 @@ export function MemberDetailsPage() {
             <div className="grid gap-4 px-4 lg:px-6 lg:grid-cols-2">
               <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
                 <h2 className="text-lg font-semibold">Member details</h2>
-                {/* <p className="text-muted-foreground mb-4 text-xs">
-                  Core contact and assignment for this member at your gym.
-                </p> */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <LabeledRow
                     label="Full name"
@@ -235,9 +235,7 @@ export function MemberDetailsPage() {
                     </TabsTrigger>
                   ))}
                 </TabsList>
-                <MemberDetailTabPanels
-                  detail={withMemberDetailDemoData(detail)}
-                />
+                <MemberDetailTabPanels detail={detail} />
               </Tabs>
             </div>
           </>

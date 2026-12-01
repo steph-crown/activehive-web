@@ -52,6 +52,12 @@ export function getApiErrorMessage(
     if (normalized) {
       return normalized;
     }
+    // Axios text such as "Network Error" or "timeout of 40000ms exceeded"
+    // means nothing to a user.
+    if (!error.response) {
+      return "We couldn't reach the server. Check your connection and try again.";
+    }
+    return fallback;
   }
   if (error instanceof Error) {
     return error.message;

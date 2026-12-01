@@ -12,6 +12,11 @@ import type {
   AddClassAttendancePayload,
   ClassAttendanceListQuery,
   ScheduleAttendanceQuery,
+  ClassRecurrence,
+  SeriesChangeResponse,
+  SessionChangeResponse,
+  SessionRosterBooking,
+  UpdateSessionPayload,
 } from "../types";
 
 const classesPath = "/api/classes";
@@ -35,8 +40,43 @@ export const classesApi = {
     payload: AssignTrainerPayload
   ): Promise<Class> =>
     apiClient.post<Class>(`${classesPath}/${id}/assign-trainer`, payload),
-  reuseClass: (id: string, payload: ReuseClassPayload): Promise<Class> =>
-    apiClient.post<Class>(`${classesPath}/${id}/reuse`, payload),
+  /** Returns only the copies made; locations that already have it are skipped. */
+  reuseClass: (id: string, payload: ReuseClassPayload): Promise<Class[]> =>
+    apiClient.post<Class[]>(`${classesPath}/${id}/reuse`, payload),
+  updateSession: (
+    classId: string,
+    scheduleId: string,
+    payload: UpdateSessionPayload,
+  ): Promise<SessionChangeResponse> =>
+    apiClient.patch<SessionChangeResponse>(
+      `${classesPath}/${classId}/schedules/${scheduleId}`,
+      payload,
+    ),
+  cancelSession: (
+    classId: string,
+    scheduleId: string,
+    payload: { reason?: string },
+  ): Promise<SessionChangeResponse> =>
+    apiClient.post<SessionChangeResponse>(
+      `${classesPath}/${classId}/schedules/${scheduleId}/cancel`,
+      payload,
+    ),
+  updateRecurrence: (
+    classId: string,
+    payload: ClassRecurrence,
+  ): Promise<SeriesChangeResponse> =>
+    apiClient.patch<SeriesChangeResponse>(
+      `${classesPath}/${classId}/recurrence`,
+      payload,
+    ),
+  endRecurrence: (
+    classId: string,
+    payload: { lastDate?: string; reason?: string },
+  ): Promise<SeriesChangeResponse> =>
+    apiClient.post<SeriesChangeResponse>(
+      `${classesPath}/${classId}/recurrence/end`,
+      payload,
+    ),
   getClassReport: (id: string): Promise<ClassReport> =>
     apiClient.get<ClassReport>(`${classesPath}/${id}/report`),
   getTemplates: (): Promise<ClassTemplate[]> =>
@@ -58,12 +98,25 @@ function omitEmptyParams<T extends Record<string, unknown>>(obj: T): Record<stri
 export const classAttendanceApi = {
   addAttendance: (
     classScheduleId: string,
-    payload: AddClassAttendancePayload,
-  ): Promise<unknown> =>
-    apiClient.post<unknown>(
-      `${classAttendancePath}/${classScheduleId}/attendance`,
-      payload,
-    ),
+    { attendanceProof, ...payload }: AddClassAttendancePayload,
+  ): Promise<unknown> => {
+    const url = `${classAttendancePath}/${classScheduleId}/attendance`;
+    if (!attendanceProof) return apiClient.post<unknown>(url, payload);
+
+    const form = new FormData();
+    form.append("memberIds", JSON.stringify(payload.memberIds));
+    if (payload.notes) form.append("notes", payload.notes);
+    form.append("attendanceProof", attendanceProof);
+    return apiClient.post<unknown>(url, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
+
+  /** Who is booked on a session. */
+  getSessionRoster: (
+    classScheduleId: string,
+  ): Promise<{ bookings: SessionRosterBooking[] }> =>
+    apiClient.get(`/api/class-booking/owner/schedule/${classScheduleId}`),
 
   /** Paginated attendance across classes (optional filters). */
   listAttendance: (params: ClassAttendanceListQuery): Promise<unknown> =>

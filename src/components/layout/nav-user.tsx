@@ -2,7 +2,6 @@ import {
   IconCreditCard,
   IconDotsVertical,
   IconLogout,
-  IconNotification,
   IconUserCircle,
 } from "@tabler/icons-react";
 import { useNavigate } from "react-router-dom";
@@ -23,6 +22,9 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useAccess } from "@/features/access/hooks/use-access";
+import { authApi } from "@/features/auth/services/api";
+import { tokenStorage } from "@/lib/token-storage";
 import { useAuthStore } from "@/store/auth.store";
 
 function getInitials(name: string): string {
@@ -47,9 +49,16 @@ export function NavUser({
   const navigate = useNavigate();
   const logout = useAuthStore((state) => state.logout);
 
+  const { isOwner } = useAccess();
+
   const handleLogout = () => {
+    const refreshToken = tokenStorage.getRefreshToken();
+    // Revoke the server session; signing out locally must not wait for it.
+    if (refreshToken) {
+      void authApi.logout(refreshToken).catch(() => undefined);
+    }
     logout();
-    navigate("/login");
+    navigate("/login", { replace: true });
   };
 
   return (
@@ -104,14 +113,12 @@ export function NavUser({
                 <IconUserCircle />
                 Account
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigate("/billing")}>
-                <IconCreditCard />
-                Billing
-              </DropdownMenuItem>
-              <DropdownMenuItem>
-                <IconNotification />
-                Notifications
-              </DropdownMenuItem>
+              {isOwner ? (
+                <DropdownMenuItem onClick={() => navigate("/billing")}>
+                  <IconCreditCard />
+                  Billing
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleLogout}>

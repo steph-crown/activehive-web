@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -31,6 +30,8 @@ interface SubscriptionsFiltersPanelProps {
   onFiltersChange: (filters: SubscriptionsFilters) => void;
   membershipPlans: MembershipPlan[];
   triggerNode?: ReactNode;
+  /** Called by Clear so the page can also reset the filters that live outside this dialog. */
+  onClearAll?: () => void;
 }
 
 export function SubscriptionsFiltersPanel({
@@ -38,6 +39,7 @@ export function SubscriptionsFiltersPanel({
   onFiltersChange,
   membershipPlans,
   triggerNode,
+  onClearAll,
 }: Readonly<SubscriptionsFiltersPanelProps>) {
   const [isOpen, setIsOpen] = React.useState(false);
   const [localFilters, setLocalFilters] =
@@ -59,6 +61,7 @@ export function SubscriptionsFiltersPanel({
     };
     setLocalFilters(cleared);
     onFiltersChange(cleared);
+    onClearAll?.();
     setIsOpen(false);
   };
 
@@ -66,34 +69,31 @@ export function SubscriptionsFiltersPanel({
     filters.status ||
     filters.membershipPlanId ||
     filters.memberId ||
-    filters.search ||
     filters.startDateFrom ||
     filters.startDateTo ||
     filters.endDateFrom ||
     filters.endDateTo,
   );
+  const activeFilterCount = [
+    filters.status,
+    filters.membershipPlanId,
+    filters.memberId,
+    filters.startDateFrom,
+    filters.startDateTo,
+    filters.endDateFrom,
+    filters.endDateTo,
+  ].filter(Boolean).length;
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
       <DialogTrigger asChild>
         {triggerNode ?? (
-          <Button variant="outline" size="sm">
+          <Button variant="outline" className="h-10 border-[#F4F4F4]">
             <IconFilter className="h-4 w-4 " />
             Filter
             {hasActiveFilters && (
-              <span className="ml-2 rounded-full bg-primary text-primary-foreground px-1.5 py-0.5 text-xs w-5 h-5">
-                {
-                  [
-                    filters.status,
-                    filters.membershipPlanId,
-                    filters.memberId,
-                    filters.search,
-                    filters.startDateFrom,
-                    filters.startDateTo,
-                    filters.endDateFrom,
-                    filters.endDateTo,
-                  ].filter(Boolean).length
-                }
+              <span className="bg-primary text-primary-foreground ml-1 flex size-5 items-center justify-center rounded-full text-xs">
+                {activeFilterCount}
               </span>
             )}
           </Button>
@@ -136,8 +136,8 @@ export function SubscriptionsFiltersPanel({
                   <SelectItem value={SUBSCRIPTION_STATUS.PENDING}>
                     Pending
                   </SelectItem>
-                  <SelectItem value={SUBSCRIPTION_STATUS.INACTIVE}>
-                    Inactive
+                  <SelectItem value={SUBSCRIPTION_STATUS.SUSPENDED}>
+                    Suspended
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -169,21 +169,6 @@ export function SubscriptionsFiltersPanel({
                 </SelectContent>
               </Select>
             </div>
-          </div>
-
-          <div className="w-full min-w-0">
-            <label className="text-sm font-medium mb-2 block">Search</label>
-            <Input
-              className="h-10"
-              placeholder="Search by member name or email"
-              value={localFilters.search || ""}
-              onChange={(e) =>
-                setLocalFilters((prev) => ({
-                  ...prev,
-                  search: e.target.value || undefined,
-                }))
-              }
-            />
           </div>
 
           <div className="w-full min-w-0">

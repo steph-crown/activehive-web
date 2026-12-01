@@ -8,6 +8,8 @@ type DashboardOverviewFiltersProps = {
   onStartDateChange: (value: string) => void;
   onEndDateChange: (value: string) => void;
   onClearRange: () => void;
+  /** Validation message shown under the range inputs. */
+  rangeError?: string;
   /** Primary Export action — rendered to the right of Reset. */
   onExportClick?: () => void | Promise<void>;
   exportLoading?: boolean;
@@ -19,6 +21,7 @@ export function DashboardOverviewFilters({
   onStartDateChange,
   onEndDateChange,
   onClearRange,
+  rangeError,
   onExportClick,
   exportLoading = false,
 }: Readonly<DashboardOverviewFiltersProps>) {
@@ -31,12 +34,14 @@ export function DashboardOverviewFilters({
           label="From"
           value={startDate}
           onChange={onStartDateChange}
+          max={endDate || undefined}
         />
         <InlineLabeledDateField
           id="dashboard-range-end"
           label="To"
           value={endDate}
           onChange={onEndDateChange}
+          min={startDate || undefined}
         />
         <Button
           type="button"
@@ -61,6 +66,11 @@ export function DashboardOverviewFilters({
           </Button>
         ) : null}
       </div>
+      {rangeError ? (
+        <p role="alert" className="text-destructive mt-1 text-xs">
+          {rangeError}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -19,7 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { yupResolver } from "@hookform/resolvers/yup";
-import { useForm } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
 import * as yup from "yup";
 import { useCreatePermissionMutation } from "../services";
 
@@ -47,7 +47,7 @@ export function CreatePermissionModal({
     useCreatePermissionMutation();
 
   const form = useForm<CreatePermissionFormValues>({
-    resolver: yupResolver(createPermissionSchema) as any,
+    resolver: yupResolver(createPermissionSchema) as unknown as Resolver<CreatePermissionFormValues>,
     defaultValues: {
       name: "",
       description: "",

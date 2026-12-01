@@ -1,7 +1,7 @@
+import { useEffectiveLocationFilter } from "@/hooks/use-selected-location";
 import { TableFilterBar } from "@/components/molecules/table-filter-bar";
 import { MemberSearchDropdown } from "@/components/molecules/member-search-dropdown";
 import { DataTable } from "@/components/molecules/data-table";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -42,12 +42,9 @@ import {
   useTrainerAssignmentsQuery,
   useTrainersQuery,
 } from "../services";
-import type { TrainerAssignment, TrainerListItem } from "../types";
-
-function trainerDisplayName(t: TrainerListItem): string {
-  const name = `${t.firstName} ${t.lastName}`.trim();
-  return name || t.email;
-}
+import type { TrainerAssignment } from "../types";
+import { trainerDisplayName } from "../lib/trainer-display";
+import { QueryError } from "@/components/molecules/query-error";
 
 function formatMemberCell(a: TrainerAssignment): string {
   const p = a.member;
@@ -92,13 +89,12 @@ function AssignmentsTableSkeleton() {
             <TableHead>Location</TableHead>
             <TableHead>Notes</TableHead>
             <TableHead>Assigned</TableHead>
-            <TableHead>Status</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {Array.from({ length: 8 }, (_, i) => (
             <TableRow key={i}>
-              {Array.from({ length: 6 }, (_, j) => (
+              {Array.from({ length: 5 }, (_, j) => (
                 <TableCell key={j}>
                   <Skeleton className="h-4 w-full max-w-[140px]" />
                 </TableCell>
@@ -115,7 +111,10 @@ export function TrainerAssignmentsPage() {
   const { showSuccess, showError } = useToast();
   const { data: locations = [], isLoading: locationsLoading } = useLocationsQuery();
 
-  const [filterLocationId, setFilterLocationId] = React.useState("all");
+  const [localFilterLocationId, setFilterLocationId] = React.useState("all");
+  const filterLocationId = useEffectiveLocationFilter(
+    localFilterLocationId,
+  );
   const [filterTrainerId, setFilterTrainerId] = React.useState("all");
   const [filterMemberId, setFilterMemberId] = React.useState("");
 
@@ -131,8 +130,8 @@ export function TrainerAssignmentsPage() {
   const {
     data: assignments = [],
     isLoading: assignmentsLoading,
-    isError: assignmentsError,
-    error: assignmentsErrorObj,
+    error: assignmentsError,
+    refetch: refetchAssignments,
   } = useTrainerAssignmentsQuery(listParams);
 
   const { data: filterTrainers = [], isLoading: filterTrainersLoading } =
@@ -245,15 +244,6 @@ export function TrainerAssignmentsPage() {
         </span>
       ),
     },
-    {
-      id: "status",
-      header: "Status",
-      cell: ({ row }) => (
-        <Badge variant={row.original.isActive ? "default" : "secondary"}>
-          {row.original.isActive ? "Active" : "Inactive"}
-        </Badge>
-      ),
-    },
   ];
 
   const assignDisabled =
@@ -282,7 +272,6 @@ export function TrainerAssignmentsPage() {
         <div className="px-4 lg:px-6">
           <TableFilterBar
             showSearch={false}
-            showExportButton={false}
             locationValue={filterLocationId}
             onLocationChange={setFilterLocationId}
             locations={(locations ?? []).map((location) => ({
@@ -308,12 +297,11 @@ export function TrainerAssignmentsPage() {
           {assignmentsLoading ? (
             <AssignmentsTableSkeleton />
           ) : assignmentsError ? (
-            <div className="text-destructive text-sm">
-              {getApiErrorMessage(
-                assignmentsErrorObj,
-                "Could not load assignments. Try again.",
-              )}
-            </div>
+            <QueryError
+              title="We couldn't load assignments"
+              error={assignmentsError}
+              onRetry={() => void refetchAssignments()}
+            />
           ) : (
             <DataTable
               data={assignments}

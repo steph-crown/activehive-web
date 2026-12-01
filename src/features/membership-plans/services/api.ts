@@ -7,6 +7,7 @@ import type {
   DuplicateMembershipPlanPayload,
   AddPromoCodePayload,
   TogglePromoCodePayload,
+  PromoValidationResult,
 } from "../types";
 
 const membershipPlansPath = "/api/membership-plans";
@@ -67,8 +68,8 @@ export const membershipPlansApi = {
   validatePromoCode: (
     planId: string,
     promoCode: string
-  ): Promise<{ valid: boolean; message: string }> =>
-    apiClient.post<{ valid: boolean; message: string }>(
+  ): Promise<PromoValidationResult> =>
+    apiClient.post<PromoValidationResult>(
       `${membershipPlansPath}/${planId}/promo-codes/validate`,
       { promoCode }
     ),

@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { yupResolver } from "@hookform/resolvers/yup";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, type Resolver } from "react-hook-form";
 import * as yup from "yup";
 import { useCreateTemplateMutation } from "../services";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
@@ -71,7 +71,7 @@ export function CreateTemplateModal({
     useCreateTemplateMutation();
 
   const form = useForm<CreateTemplateFormValues>({
-    resolver: yupResolver(createTemplateSchema) as any,
+    resolver: yupResolver(createTemplateSchema) as unknown as Resolver<CreateTemplateFormValues>,
     defaultValues: {
       name: "",
       description: "",

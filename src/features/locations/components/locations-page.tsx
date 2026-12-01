@@ -17,6 +17,7 @@ import type { OperatingHoursLocationState } from "../constants/operating-hours-n
 import { useLocationsQuery } from "../services";
 import type { GymLocation } from "../types";
 import { UpdateCoverImageModal } from "./update-cover-image-modal";
+import { QueryError } from "@/components/molecules/query-error";
 
 const getImageUrl = (imagePath: string): string => {
   const baseURL = import.meta.env.VITE_API_BASE_URL;
@@ -29,7 +30,12 @@ export function LocationsPage() {
   const [selectedLocationId, setSelectedLocationId] = React.useState<
     string | null
   >(null);
-  const { data: locations, isLoading, refetch } = useLocationsQuery();
+  const {
+    data: locations,
+    isLoading,
+    error,
+    refetch,
+  } = useLocationsQuery();
 
   const handleCoverSuccess = () => {
     refetch();
@@ -95,9 +101,18 @@ export function LocationsPage() {
                 </Card>
               ))}
             </div>
+          ) : error ? (
+            <QueryError
+              title="We couldn't load your locations"
+              error={error}
+              onRetry={() => void refetch()}
+            />
           ) : !locations || locations.length === 0 ? (
-            <div className="text-sm text-muted-foreground">
-              No locations found.
+            <div className="flex flex-col items-start gap-3">
+              <p className="text-muted-foreground text-sm">No locations yet.</p>
+              <Button onClick={() => navigate("/dashboard/locations/new")}>
+                Add your first location
+              </Button>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -140,6 +155,7 @@ export function LocationsPage() {
                               variant="ghost"
                               size="icon"
                               className="size-8"
+                              aria-label={`Actions for ${location.locationName}`}
                             >
                               <IconDotsVertical className="h-4 w-4" />
                             </Button>

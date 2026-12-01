@@ -1,3 +1,4 @@
+import { useEffectiveLocationFilter } from "@/hooks/use-selected-location";
 import { TableFilterBar } from "@/components/molecules/table-filter-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,10 +21,6 @@ import { DashboardLayout } from "@/features/dashboard/components/dashboard-layou
 import { useLocationsQuery } from "@/features/locations/services";
 import { IconCheck, IconDotsVertical, IconPlus } from "@tabler/icons-react";
 import * as React from "react";
-import {
-  useNavigate,
-  useSearchParams,
-} from "react-router-dom";
 import { useMembershipPlansQuery } from "../services";
 import type { MembershipPlan } from "../types";
 import { CreateMembershipPlanModal } from "./create-membership-plan-modal";
@@ -34,27 +31,19 @@ import {
   UpdateMembershipPlanModal,
 } from "./membership-plan-action-modals";
 import { localCalendarDateKey } from "@/lib/display-datetime";
+import { QueryError } from "@/components/molecules/query-error";
+import { formatNgn } from "@/lib/format-ngn";
+import { formatPlanDuration } from "../constants/durations";
 
-function isSafeDashboardReturnPath(path: string): boolean {
-  if (!path.startsWith("/") || path.startsWith("//")) return false;
-  if (path.includes("?") || path.includes("#")) return false;
-  return path.startsWith("/dashboard/");
-}
-
-function formatPlanPriceNgn(amount: string | number): string {
-  const n = typeof amount === "string" ? Number.parseFloat(amount) : amount;
-  if (Number.isNaN(n)) return "0.00";
-  return n.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
+const formatPlanPrice = (amount: string | number) =>
+  formatNgn(Number(amount) || 0, { decimals: true });
 
 export function MembershipPlansPage() {
-  const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
   const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false);
-  const [locationFilter, setLocationFilter] = React.useState("all");
+  const [localLocationFilter, setLocationFilter] = React.useState("all");
+  const locationFilter = useEffectiveLocationFilter(
+    localLocationFilter,
+  );
   const [searchQuery, setSearchQuery] = React.useState("");
   const [dateFilter, setDateFilter] = React.useState("");
   const [selectedPlan, setSelectedPlan] = React.useState<MembershipPlan | null>(
@@ -71,32 +60,12 @@ export function MembershipPlansPage() {
   const effectiveLocationId =
     locationFilter === "all" ? undefined : locationFilter;
 
-  const { data: plans, isLoading } =
-    useMembershipPlansQuery(effectiveLocationId);
-
-  React.useEffect(() => {
-    if (searchParams.get("createPlan") === "1") {
-      setIsCreateModalOpen(true);
-    }
-  }, [searchParams]);
-
-  const consumeCreatePlanDeepLink = React.useCallback(() => {
-    if (searchParams.get("createPlan") !== "1") return;
-    const returnTo = searchParams.get("returnTo");
-    if (returnTo && isSafeDashboardReturnPath(returnTo)) {
-      navigate(returnTo, { replace: true });
-      return;
-    }
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete("createPlan");
-        next.delete("returnTo");
-        return next;
-      },
-      { replace: true },
-    );
-  }, [navigate, searchParams, setSearchParams]);
+  const {
+    data: plans,
+    isLoading,
+    error,
+    refetch,
+  } = useMembershipPlansQuery(effectiveLocationId);
 
   const handleActionSuccess = () => {
     setIsUpdateOpen(false);
@@ -205,6 +174,12 @@ export function MembershipPlansPage() {
                 </div>
               ))}
             </div>
+          ) : error ? (
+            <QueryError
+              title="We couldn't load your plans"
+              error={error}
+              onRetry={() => void refetch()}
+            />
           ) : filteredPlans.length === 0 ? (
             <div className="text-sm text-muted-foreground">
               No membership plans found.
@@ -263,10 +238,10 @@ export function MembershipPlansPage() {
                     <div className="flex items-end justify-between">
                       <div className="flex flex-col">
                         <span className="text-xl font-semibold">
-                          ₦{formatPlanPriceNgn(plan.price)}
+                          {formatPlanPrice(plan.price)}
                         </span>
-                        <span className="text-xs text-black/60 capitalize">
-                          {plan.duration}
+                        <span className="text-muted-foreground text-xs">
+                          {formatPlanDuration(plan.duration)}
                         </span>
                       </div>
                       <DropdownMenu>
@@ -331,12 +306,7 @@ export function MembershipPlansPage() {
 
       <CreateMembershipPlanModal
         open={isCreateModalOpen}
-        onOpenChange={(open) => {
-          setIsCreateModalOpen(open);
-          if (!open) {
-            consumeCreatePlanDeepLink();
-          }
-        }}
+        onOpenChange={setIsCreateModalOpen}
       />
 
       <UpdateMembershipPlanModal
@@ -392,12 +362,14 @@ export function MembershipPlansPage() {
                 <div className="space-y-1">
                   <p className="text-xs text-muted-foreground">Price</p>
                   <p className="text-sm">
-                    ₦{formatPlanPriceNgn(selectedPlan.price)}
+                    {formatPlanPrice(selectedPlan.price)}
                   </p>
                 </div>
                 <div className="space-y-1">
                   <p className="text-xs text-muted-foreground">Duration</p>
-                  <p className="text-sm capitalize">{selectedPlan.duration}</p>
+                  <p className="text-sm">
+                    {formatPlanDuration(selectedPlan.duration)}
+                  </p>
                 </div>
               </div>
               <div className="space-y-2">

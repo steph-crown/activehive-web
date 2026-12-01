@@ -45,3 +45,21 @@ export function staffPermissionIds(s: Staff): string[] {
   if (s.permissionIds?.length) return s.permissionIds;
   return s.permissions?.map((p) => p.id) ?? [];
 }
+
+/** Staff who haven't set a password yet are recorded as active; say otherwise. */
+export function staffDisplayStatus(s: Staff): string {
+  return s.user?.status === "pending" ? "invited" : s.status;
+}
+
+export function staffStatusVariant(
+  status: string,
+): "default" | "secondary" | "destructive" {
+  if (status === "active") return "default";
+  return status === "suspended" ? "destructive" : "secondary";
+}
+
+/** Everything the staff member can do: their role's permissions plus extras. */
+export function staffEffectivePermissions(s: Staff) {
+  const all = [...(s.role?.permissions ?? []), ...(s.permissions ?? [])];
+  return [...new Map(all.map((p) => [p.code, p])).values()];
+}

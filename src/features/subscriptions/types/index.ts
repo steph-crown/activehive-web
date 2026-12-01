@@ -1,6 +1,6 @@
 export const SUBSCRIPTION_STATUS = {
   ACTIVE: "active",
-  INACTIVE: "inactive",
+  SUSPENDED: "suspended",
   CANCELLED: "cancelled",
   EXPIRED: "expired",
   PENDING: "pending",

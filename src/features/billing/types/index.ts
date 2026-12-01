@@ -71,7 +71,8 @@ export interface GymOwnerSubscriptionPlan {
   id: string;
   name: string;
   description: string | null;
-  price: number;
+  /** A decimal column, so the API returns it as a string. */
+  price: string | number;
   billingPeriod: string;
   features: string[] | null;
   trialDays: number | null;

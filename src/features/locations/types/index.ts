@@ -25,6 +25,14 @@ export type GymOwnerProfilePatchPayload = Partial<{
   logoUrl: string;
 }>;
 
+export type LocationPaymentDetails = {
+  accountName?: string;
+  accountNumber?: string;
+  routingNumber?: string;
+  bankName?: string;
+  accountType?: string;
+};
+
 export type GymLocation = {
   id: string;
   locationName: string;
@@ -41,13 +49,8 @@ export type GymLocation = {
   coverImage?: string | null;
   isHeadquarters: boolean;
   isActive: boolean;
-  paymentAccount: {
-    accountName: string;
-    accountNumber: string;
-    routingNumber: string;
-    bankName: string;
-    accountType: string;
-  };
+  /** Absent for locations without a recorded account. */
+  paymentAccount?: LocationPaymentDetails;
   createdAt: string;
   updatedAt: string;
   metrics: {
@@ -77,13 +80,7 @@ export type LocationDetailsResponse = {
     coverImage?: string | null;
     isHeadquarters: boolean;
     isActive: boolean;
-    paymentAccount: {
-      accountName: string;
-      accountNumber: string;
-      routingNumber: string;
-      bankName: string;
-      accountType: string;
-    };
+    paymentAccount?: LocationPaymentDetails;
     createdAt: string;
     updatedAt: string;
     fullAddress: string;

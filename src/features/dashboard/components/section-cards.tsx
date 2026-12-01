@@ -17,9 +17,6 @@ type MetricCardTheme = {
   value: string;
   valueCaption?: string;
   captionReplacesTrend?: boolean;
-  percentChange: number;
-  isPositive: boolean;
-  comparisonText: string;
   valueColorVar: string;
   hoverShadowClass: string;
   cssVars: React.CSSProperties;
@@ -36,13 +33,16 @@ function formatInt(n: number): string {
   }).format(n);
 }
 
-const NO_COMPARISON_PERCENT = 0;
-
 type SectionCardsProps = {
   analytics: GymOwnerAnalyticsDashboard | undefined;
+  /** True when a complete date range is applied (the figures then cover that range). */
+  rangeActive?: boolean;
 };
 
-export function SectionCards({ analytics }: SectionCardsProps) {
+export function SectionCards({
+  analytics,
+  rangeActive = false,
+}: SectionCardsProps) {
   const baseVars = {
     "--success-500": "#22c55e",
     "--error-400": "#dc5959",
@@ -59,13 +59,12 @@ export function SectionCards({ analytics }: SectionCardsProps) {
 
   const cardThemes: MetricCardTheme[] = [
     {
-      title: "Total revenue",
+      title: rangeActive ? "Revenue in range" : "Total revenue",
       value: formatNgn(totalRevenue),
-      valueCaption: `Monthly ${formatNgn(monthlyRevenue)}`,
+      valueCaption: rangeActive
+        ? undefined
+        : `This month ${formatNgn(monthlyRevenue)}`,
       captionReplacesTrend: true,
-      percentChange: NO_COMPARISON_PERCENT,
-      isPositive: true,
-      comparisonText: "vs last month",
       icon: <IconCreditCardFilled className="size-6" />,
       iconBgVar: "var(--primary-50)",
       iconColorVar: "var(--primary-500)",
@@ -79,13 +78,10 @@ export function SectionCards({ analytics }: SectionCardsProps) {
       href: "/dashboard/payments/transactions",
     },
     {
-      title: "Total members",
+      title: rangeActive ? "New members in range" : "Total members",
       value: formatInt(totalMembers),
       valueCaption: `${formatInt(activeMembers)} active`,
       captionReplacesTrend: true,
-      percentChange: NO_COMPARISON_PERCENT,
-      isPositive: true,
-      comparisonText: "vs last month",
       icon: <UsersRound className="size-6 fill-current stroke-[1.8]" />,
       iconBgVar: "var(--purple-50)",
       iconColorVar: "var(--purple-500)",
@@ -102,9 +98,6 @@ export function SectionCards({ analytics }: SectionCardsProps) {
     {
       title: "Active subscriptions",
       value: formatInt(activeSubscriptions),
-      percentChange: NO_COMPARISON_PERCENT,
-      isPositive: true,
-      comparisonText: "vs last month",
       icon: <Layers3 className="size-6 fill-current stroke-[1.8]" />,
       iconBgVar: "var(--blue-50)",
       iconColorVar: "var(--blue-500)",
@@ -115,14 +108,11 @@ export function SectionCards({ analytics }: SectionCardsProps) {
         "--blue-50": "#ececff",
         "--blue-500": "#4342ff",
       }),
-      href: "/dashboard/membership-plans",
+      href: "/dashboard/subscriptions",
     },
     {
       title: "Today's check-ins",
       value: formatInt(todaysAttendance),
-      percentChange: NO_COMPARISON_PERCENT,
-      isPositive: true,
-      comparisonText: "vs last month",
       icon: <IconCalendarWeekFilled className="size-6" />,
       iconBgVar: "var(--error-50)",
       iconColorVar: "var(--error-500)",
@@ -151,9 +141,6 @@ export function SectionCards({ analytics }: SectionCardsProps) {
               iconBgVar={card.iconBgVar}
               iconColorVar={card.iconColorVar}
               valueColorVar={card.valueColorVar}
-              percentChange={card.percentChange}
-              isPositive={card.isPositive}
-              comparisonText={card.comparisonText}
               hoverShadowClass={card.hoverShadowClass}
               style={card.cssVars}
             />

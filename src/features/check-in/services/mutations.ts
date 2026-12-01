@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { checkInsApi } from "./api";
 import { checkInsQueryKeys } from "./queries";
+import { membersQueryKeys } from "@/features/members/services/queries";
 import type { CreateCheckInPayload } from "../types";
 
 export const useCreateCheckInMutation = () => {
@@ -10,6 +11,8 @@ export const useCreateCheckInMutation = () => {
     mutationFn: (payload: CreateCheckInPayload) => checkInsApi.create(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: checkInsQueryKeys.all });
+      // Member detail shows its own check-in history.
+      queryClient.invalidateQueries({ queryKey: membersQueryKeys.all });
     },
   });
 };

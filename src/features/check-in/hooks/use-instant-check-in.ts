@@ -19,11 +19,14 @@ export type InstantCheckInParams = {
 export function useInstantCheckIn() {
   const { mutateAsync } = useCreateCheckInMutation();
   const { showSuccess, showError } = useToast();
-  const [loadingRowId, setLoadingRowId] = useState<string | null>(null);
+  // One entry per row in flight, so a second click doesn't unlock the first.
+  const [loadingRowIds, setLoadingRowIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   const executeCheckIn = useCallback(
     async (params: InstantCheckInParams) => {
-      setLoadingRowId(params.rowId);
+      setLoadingRowIds((current) => new Set(current).add(params.rowId));
       try {
         await mutateAsync({
           memberId: params.memberId.trim(),
@@ -36,11 +39,15 @@ export function useInstantCheckIn() {
           getApiErrorMessage(error, "Failed to create check-in."),
         );
       } finally {
-        setLoadingRowId(null);
+        setLoadingRowIds((current) => {
+          const next = new Set(current);
+          next.delete(params.rowId);
+          return next;
+        });
       }
     },
     [mutateAsync, showError, showSuccess],
   );
 
-  return { executeCheckIn, loadingRowId };
+  return { executeCheckIn, loadingRowIds };
 }

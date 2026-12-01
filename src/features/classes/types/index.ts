@@ -6,8 +6,48 @@ export type ClassSchedule = {
   endTime: string;
   isActive: boolean;
   notes: string | null;
+  /** The pattern date this session was generated for, if part of a series. */
+  seriesDate?: string | null;
+  isException?: boolean;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ClassRecurrence = {
+  frequency: "daily" | "weekly";
+  interval?: number;
+  /** Weekly only: 0 = Sunday … 6 = Saturday. */
+  daysOfWeek?: number[];
+  startTime: string;
+  endTime: string;
+  startDate: string;
+  endDate?: string | null;
+  occurrenceCount?: number | null;
+};
+
+/** PATCH `/api/classes/{id}/schedules/{scheduleId}` */
+export type UpdateSessionPayload = {
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  notes?: string;
+};
+
+export type SessionChangeResponse = {
+  schedule: ClassSchedule;
+  membersNotified: number;
+};
+
+export type SeriesChangeResponse = {
+  changes: {
+    created: number;
+    rescheduled: number;
+    cancelled: number;
+    removed: number;
+    membersNotified: number;
+  };
 };
 
 export type ClassScheduleInput = {
@@ -50,7 +90,7 @@ export type Class = {
     phone: string;
     email: string;
     images: string[];
-    paymentAccount: any | null;
+    paymentAccount: unknown | null;
     isHeadquarters: boolean;
     isActive: boolean;
     createdAt: string;
@@ -72,9 +112,9 @@ export type Class = {
     phoneNumber: string;
     email: string;
     website: string | null;
-    operatingHours: any | null;
-    amenities: any | null;
-    facilities: any | null;
+    operatingHours: unknown | null;
+    amenities: unknown | null;
+    facilities: unknown | null;
     ownerId: string;
     isActive: boolean;
     createdAt: string;
@@ -85,10 +125,10 @@ export type Class = {
     firstName: string;
     lastName: string;
   } | null;
-  /** Plans whose members can book this class (returned on create/detail). */
-  membershipPlans?: { id: string; name: string }[];
+  /** Plans whose members can book this class (returned on detail). */
   plans?: ClassPlan[];
   schedules?: ClassSchedule[];
+  recurrence?: ClassRecurrence | null;
 };
 
 export type ClassPlan = {
@@ -122,7 +162,9 @@ export type CreateClassPayload = {
   capacity: number;
   locationId?: string;
   trainerId?: string;
-  schedules: ClassScheduleInput[];
+  /** One-off sessions. Give this, `recurrence`, or both. */
+  schedules?: ClassScheduleInput[];
+  recurrence?: ClassRecurrence;
   membershipPlanIds?: string[];
   category: string;
   difficulty: string;
@@ -134,9 +176,10 @@ export type UpdateClassPayload = {
   name?: string;
   description?: string;
   capacity?: number;
-  trainerId?: string;
+  /** `null` removes the trainer. */
+  trainerId?: string | null;
+  /** Replaces every session; only for one-off classes without bookings. */
   schedules?: ClassScheduleInput[];
-  membershipPlanIds?: string[];
   category?: string;
   difficulty?: string;
   duration?: number;
@@ -172,17 +215,25 @@ export type ReuseClassPayload = {
 
 export type ClassReport = {
   totalSessions: number;
-  totalBookings: number;
-  totalAttendance: number;
-  averageAttendance: number;
-  revenue: number;
-  // Add more fields as needed based on actual API response
+  upcomingSessions: number;
+  pastSessions: number;
+  averageCapacity: number;
 };
 
 /** POST `/api/gym-owner/class-attendance/{classScheduleId}/attendance` */
 export type AddClassAttendancePayload = {
   memberIds: string[];
   notes?: string;
+  /** Optional photo or scan of the sign-in sheet. */
+  attendanceProof?: File;
+};
+
+/** GET `/api/class-booking/owner/schedule/{classScheduleId}` */
+export type SessionRosterBooking = {
+  id: string;
+  memberId: string;
+  status: string;
+  member?: { firstName?: string; lastName?: string; email?: string } | null;
 };
 
 /** GET `/api/gym-owner/class-attendance` query */
@@ -201,11 +252,6 @@ export type ClassAttendanceListQuery = {
 export type ScheduleAttendanceQuery = {
   page?: number;
   limit?: number;
-  /** Single session day (legacy / full-page filter). */
-  date?: string;
-  /** Optional range; used by class detail attendance tab when a session is selected. */
-  dateFrom?: string;
-  dateTo?: string;
   status?: string;
   hasCheckedIn?: boolean;
   memberSearch?: string;

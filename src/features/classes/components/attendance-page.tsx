@@ -1,5 +1,5 @@
+import { useEffectiveLocationFilter } from "@/hooks/use-selected-location";
 import {
-  useDeferredValue,
   useEffect,
   useMemo,
   useState,
@@ -24,6 +24,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
+import { QueryError } from "@/components/molecules/query-error";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { isCancelledSession, sortSessions } from "../lib/sessions";
 import { useLocationsQuery } from "@/features/locations/services";
 import {
   formatClockString12h,
@@ -42,6 +45,7 @@ import {
   formatScheduleTimeRange12h,
 } from "../utils/format-schedule-display";
 
+/** Booking statuses; only the single-session view can filter by them. */
 const STATUS_OPTIONS = [
   { value: "all", label: "All statuses" },
   { value: "completed", label: "Completed" },
@@ -138,7 +142,10 @@ export function AttendancePage({
     enabled: !simplifiedEmbed,
   });
 
-  const [locationFilter, setLocationFilter] = useState("all");
+  const [localLocationFilter, setLocationFilter] = useState("all");
+  const locationFilter = useEffectiveLocationFilter(
+    localLocationFilter,
+  );
   const [classFilter, setClassFilter] = useState(
     () =>
       (isClassLocked ? fixedClassId : searchParams.get("classId")) ?? "all",
@@ -150,18 +157,15 @@ export function AttendancePage({
 
   const [memberFilter, setMemberFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [hasCheckedInFilter, setHasCheckedInFilter] = useState<
-    "all" | "yes" | "no"
-  >("all");
+  const [checkedInOnly, setCheckedInOnly] = useState(false);
 
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [sessionDate, setSessionDate] = useState("");
+  const isRangeInvalid = Boolean(dateFrom && dateTo && dateFrom > dateTo);
 
   const [memberSearch, setMemberSearch] = useState("");
-  const deferredMemberSearch = useDeferredValue(memberSearch.trim());
+  const debouncedMemberSearch = useDebouncedValue(memberSearch.trim());
 
-  const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
   useEffect(() => {
@@ -192,8 +196,11 @@ export function AttendancePage({
 
   const resolvedClassKey =
     fixedClassId ?? (classFilter !== "all" ? classFilter : "");
-  const { data: classDetail, isLoading: classDetailLoading } =
-    useClassQuery(resolvedClassKey);
+  const {
+    data: classDetail,
+    isLoading: classDetailLoading,
+    isFetching: isClassFetching,
+  } = useClassQuery(resolvedClassKey);
 
   const scheduleView = scheduleFilter !== "all";
 
@@ -209,18 +216,19 @@ export function AttendancePage({
     if (!resolvedClassKey) {
       return [{ value: "all", label: "Select a class first" }];
     }
-    const schedules = classDetail?.schedules ?? [];
+    const schedules = sortSessions(classDetail?.schedules ?? []);
     return [
       { value: "all", label: "All sessions (this class)" },
       ...schedules.map((s) => ({
         value: s.id,
-        label: `${formatScheduleDateOnly(s.date)} · ${formatScheduleTimeRange12h(s.startTime, s.endTime)}`,
+        label: `${formatScheduleDateOnly(s.date)} · ${formatScheduleTimeRange12h(s.startTime, s.endTime)}${isCancelledSession(s) ? " (cancelled)" : ""}`,
       })),
     ];
   }, [classDetail?.schedules, resolvedClassKey]);
 
   useEffect(() => {
-    if (!scheduleView || !classDetail) return;
+    // Wait for fresh data before deciding a session no longer exists.
+    if (!scheduleView || !classDetail || isClassFetching) return;
     const exists = (classDetail.schedules ?? []).some(
       (s) => s.id === scheduleFilter,
     );
@@ -243,72 +251,61 @@ export function AttendancePage({
     }
   }, [
     classDetail,
+    isClassFetching,
     scheduleFilter,
     scheduleView,
     setSearchParams,
     isClassLocked,
   ]);
 
-  const listParams = useMemo(() => {
-    const core = {
-      page,
-      limit,
-      classId: resolvedClassKey || undefined,
-      dateFrom: dateFrom || undefined,
-      dateTo: dateTo || undefined,
-    };
-    if (simplifiedEmbed) return core;
-    return {
-      ...core,
-      locationId: locationFilter === "all" ? undefined : locationFilter,
-      memberId: memberFilter || undefined,
-      status: statusFilter === "all" ? undefined : statusFilter,
-    };
-  }, [
-    page,
-    limit,
-    resolvedClassKey,
-    dateFrom,
-    dateTo,
-    simplifiedEmbed,
+  // The page number belongs to one set of filters: changing any of them starts
+  // again at page 1 in the same render, without a stale request.
+  const filterKey = JSON.stringify([
     locationFilter,
+    resolvedClassKey,
+    scheduleFilter,
     memberFilter,
     statusFilter,
-  ]);
-
-  const scheduleParams = useMemo(() => {
-    const core = { page, limit };
-    if (simplifiedEmbed) {
-      return {
-        ...core,
-        dateFrom: dateFrom || undefined,
-        dateTo: dateTo || undefined,
-      };
-    }
-    return {
-      ...core,
-      date: sessionDate || undefined,
-      status: statusFilter === "all" ? undefined : statusFilter,
-      hasCheckedIn:
-        hasCheckedInFilter === "all" ? undefined : hasCheckedInFilter === "yes",
-      memberSearch: deferredMemberSearch || undefined,
-    };
-  }, [
-    page,
-    limit,
-    simplifiedEmbed,
+    checkedInOnly,
     dateFrom,
     dateTo,
-    sessionDate,
-    statusFilter,
-    hasCheckedInFilter,
-    deferredMemberSearch,
+    debouncedMemberSearch,
   ]);
+  const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
+
+  const listParams = {
+    page,
+    limit,
+    classId: resolvedClassKey || undefined,
+    dateFrom: dateFrom || undefined,
+    dateTo: dateTo || undefined,
+    ...(simplifiedEmbed
+      ? {}
+      : {
+          locationId: locationFilter === "all" ? undefined : locationFilter,
+          memberId: memberFilter || undefined,
+        }),
+  };
+
+  const scheduleParams = {
+    page,
+    limit,
+    ...(simplifiedEmbed
+      ? {}
+      : {
+          status: statusFilter === "all" ? undefined : statusFilter,
+          // The API misreads `false`, so only "checked in" can be requested.
+          hasCheckedIn: checkedInOnly ? true : undefined,
+          memberSearch: debouncedMemberSearch || undefined,
+        }),
+  };
 
   const classNameFallback = classDetail?.name ?? "";
 
   const listQuery = useClassAttendanceListQuery(listParams, {
-    enabled: !scheduleView,
+    enabled: !scheduleView && !isRangeInvalid,
   });
 
   const scheduleQuery = useScheduleAttendanceQuery(
@@ -323,25 +320,6 @@ export function AttendancePage({
   const totalItems = activeQuery.data?.total ?? 0;
   const totalPages = activeQuery.data?.totalPages ?? 1;
   const isLoading = activeQuery.isLoading;
-  const isError = activeQuery.isError;
-
-  useEffect(() => {
-    setPage(1);
-  }, [
-    locationFilter,
-    resolvedClassKey,
-    scheduleFilter,
-    memberFilter,
-    statusFilter,
-    hasCheckedInFilter,
-    dateFrom,
-    dateTo,
-    sessionDate,
-    deferredMemberSearch,
-    scheduleView,
-    simplifiedEmbed,
-  ]);
-
   const selectedSchedule = useMemo(() => {
     if (scheduleFilter === "all" || !classDetail) return null;
     return (
@@ -484,8 +462,8 @@ export function AttendancePage({
           </p>
           <p className="text-lg font-semibold">{classDetail.name}</p>
           <p className="text-muted-foreground text-sm">
-            Showing all sessions for this class. Pick a session for
-            schedule-specific filters, search, and checked-in status.
+            Showing all sessions for this class. Pick a session to search
+            members and filter by status.
           </p>
         </CardContent>
       </Card>
@@ -530,28 +508,33 @@ export function AttendancePage({
             options={scheduleOptions}
             widthClass="min-w-[280px]"
           />
-          {simplifiedEmbed ? (
+          {simplifiedEmbed && !scheduleView ? (
             <>
-              <div className="flex flex-col gap-1">
-                <Label className="text-muted-foreground text-xs">From</Label>
-                <Input
-                  type="date"
-                  value={dateFrom}
-                  onChange={(e) => setDateFrom(e.target.value)}
-                  className="h-10 w-[160px] border-[#F4F4F4] bg-white"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label className="text-muted-foreground text-xs">To</Label>
-                <Input
-                  type="date"
-                  value={dateTo}
-                  onChange={(e) => setDateTo(e.target.value)}
-                  className="h-10 w-[160px] border-[#F4F4F4] bg-white"
-                />
-              </div>
+              {(
+                [
+                  ["From", dateFrom, setDateFrom],
+                  ["To", dateTo, setDateTo],
+                ] as const
+              ).map(([label, value, setValue]) => (
+                <div key={label} className="flex flex-col gap-1">
+                  <Label
+                    htmlFor={`attendance-${label}`}
+                    className="text-muted-foreground text-xs"
+                  >
+                    {label}
+                  </Label>
+                  <Input
+                    id={`attendance-${label}`}
+                    type="date"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    className="h-10 w-[160px] bg-card"
+                  />
+                </div>
+              ))}
             </>
-          ) : (
+          ) : null}
+          {!simplifiedEmbed && scheduleView ? (
             <>
               <FilterSelect
                 label="Status"
@@ -559,76 +542,71 @@ export function AttendancePage({
                 onChange={setStatusFilter}
                 options={STATUS_OPTIONS}
               />
-              {scheduleView ? (
-                <FilterSelect
-                  label="Checked in"
-                  value={hasCheckedInFilter}
-                  onChange={(v) =>
-                    setHasCheckedInFilter(v as "all" | "yes" | "no")
-                  }
-                  options={[
-                    { value: "all", label: "All" },
-                    { value: "yes", label: "Yes" },
-                    { value: "no", label: "No" },
-                  ]}
+              <FilterSelect
+                label="Checked in"
+                value={checkedInOnly ? "yes" : "all"}
+                onChange={(v) => setCheckedInOnly(v === "yes")}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "yes", label: "Checked in only" },
+                ]}
+              />
+              <div className="flex flex-col gap-1">
+                <Label
+                  htmlFor="attendance-search"
+                  className="text-muted-foreground text-xs"
+                >
+                  Member
+                </Label>
+                <Input
+                  id="attendance-search"
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(e.target.value)}
+                  placeholder="Search by name or email..."
+                  className="h-10 w-[240px] bg-card"
                 />
-              ) : null}
+              </div>
             </>
-          )}
+          ) : null}
         </div>
 
-        {!simplifiedEmbed ? (
-          scheduleView ? (
-            <TableFilterBar
-              showSearch
-              searchValue={memberSearch}
-              onSearchChange={setMemberSearch}
-              searchPlaceholder="Search by member name or email..."
-              locationValue={locationFilter}
-              onLocationChange={setLocationFilter}
-              locations={(locations ?? []).map((loc) => ({
-                value: loc.id,
-                label: loc.locationName,
-              }))}
-              locationDisabled={locationsLoading}
-              dateValue={sessionDate}
-              onDateChange={setSessionDate}
-              showExportButton={false}
-            />
-          ) : (
-            <TableFilterBar
-              showSearch={false}
-              locationValue={locationFilter}
-              onLocationChange={setLocationFilter}
-              locations={(locations ?? []).map((loc) => ({
-                value: loc.id,
-                label: loc.locationName,
-              }))}
-              locationDisabled={locationsLoading}
-              dateValue={dateFrom}
-              onDateChange={setDateFrom}
-              dateToValue={dateTo}
-              onDateToChange={setDateTo}
-              showExportButton={false}
-              actionNode={
-                <MemberSearchDropdown
-                  value={memberFilter}
-                  onValueChange={(id) => { setMemberFilter(id); setPage(1); }}
-                  placeholder="All members"
-                  locationId={effectiveLocationId}
-                  className="h-10 w-[180px] border-[#F4F4F4] bg-white"
-                />
-              }
-            />
-          )
+        {!simplifiedEmbed && !scheduleView ? (
+          <TableFilterBar
+            showSearch={false}
+            locationValue={locationFilter}
+            onLocationChange={setLocationFilter}
+            locations={(locations ?? []).map((loc) => ({
+              value: loc.id,
+              label: loc.locationName,
+            }))}
+            locationDisabled={locationsLoading}
+            dateValue={dateFrom}
+            onDateChange={setDateFrom}
+            dateToValue={dateTo}
+            onDateToChange={setDateTo}
+            actionNode={
+              <MemberSearchDropdown
+                value={memberFilter}
+                onValueChange={setMemberFilter}
+                placeholder="All members"
+                locationId={effectiveLocationId}
+                className="h-10 w-[180px] bg-card"
+              />
+            }
+          />
         ) : null}
 
-          {isError ? (
-            <p className="text-destructive text-sm">
-              Could not load attendance. Please try again.
-            </p>
-          ) : null}
-
+        {isRangeInvalid && !scheduleView ? (
+          <p role="alert" className="text-destructive text-sm">
+            The "From" date is after the "To" date.
+          </p>
+        ) : activeQuery.isError ? (
+          <QueryError
+            title="Could not load attendance"
+            error={activeQuery.error}
+            onRetry={() => void activeQuery.refetch()}
+          />
+        ) : (
           <DataTable
             data={rows}
             columns={columns}
@@ -647,10 +625,11 @@ export function AttendancePage({
               onPageChange: (pageIndex) => setPage(pageIndex + 1),
               onPageSizeChange: (next) => {
                 setLimit(next);
-                setPage(1);
+                setPageState({ key: filterKey, page: 1 });
               },
             }}
           />
+        )}
       </div>
     </div>
   );

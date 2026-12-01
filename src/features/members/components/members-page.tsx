@@ -1,3 +1,4 @@
+import { useEffectiveLocationFilter } from "@/hooks/use-selected-location";
 import { DataTable } from "@/components/molecules/data-table";
 import { TableFilterBar } from "@/components/molecules/table-filter-bar";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +19,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
 import { useLocationsQuery } from "@/features/locations/services";
+import { useAccess } from "@/features/access/hooks/use-access";
+import { PERMISSIONS } from "@/features/access/lib/permissions";
 import { useToast } from "@/hooks/use-toast";
+import { QueryError } from "@/components/molecules/query-error";
 import {
   IconDots,
   IconEdit,
@@ -45,20 +49,30 @@ import {
 } from "../lib/subscription-display";
 
 export function MembersPage() {
-  const [locationFilter, setLocationFilter] = React.useState("all");
+  const [localLocationFilter, setLocationFilter] = React.useState("all");
+  const locationFilter = useEffectiveLocationFilter(
+    localLocationFilter,
+  );
   const [searchQuery, setSearchQuery] = React.useState("");
   const [dateFilter, setDateFilter] = React.useState("");
   const [suspendTarget, setSuspendTarget] =
     React.useState<MemberSubscription | null>(null);
   const navigate = useNavigate();
-  const { showSuccess } = useToast();
-  const { executeCheckIn, loadingRowId } = useInstantCheckIn();
+  const { showInfo } = useToast();
+  const { executeCheckIn, loadingRowIds } = useInstantCheckIn();
+  const { can, isOwner } = useAccess();
+  const canCheckIn = can(PERMISSIONS.checkInsCreate);
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
 
   const effectiveLocationId =
     locationFilter === "all" ? undefined : locationFilter;
 
-  const { data: members, isLoading } = useMembersQuery(effectiveLocationId);
+  const {
+    data: members,
+    isLoading,
+    error,
+    refetch,
+  } = useMembersQuery(effectiveLocationId);
 
   const membersColumns = React.useMemo<ColumnDef<MemberSubscription>[]>(
     () => [
@@ -127,7 +141,7 @@ export function MembersPage() {
       },
       {
         accessorKey: "createdAt",
-        header: "Joined",
+        header: "Membership added",
         cell: ({ row }) => {
           return (
             <div className="text-sm">
@@ -142,36 +156,50 @@ export function MembersPage() {
         cell: ({ row }) => {
           const fullName = subscriptionMemberFullName(row.original.member);
           const rowKey = row.original.id;
-          const isCheckingIn = loadingRowId === rowKey;
+          const isCheckingIn = loadingRowIds.has(rowKey);
+          // The API refuses check-ins without an active membership.
+          const isActive = row.original.status === "active";
           const locationId = row.original.location?.id;
 
           return (
             <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8"
-                title={`Check in · ${fullName}`}
-                disabled={isCheckingIn || !locationId}
-                onClick={() => {
-                  if (!locationId) return;
-                  void executeCheckIn({
-                    memberId: row.original.memberId,
-                    locationId,
-                    rowId: rowKey,
-                  });
-                }}
-              >
-                {isCheckingIn ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                ) : (
-                  <IconQrcode className="size-4" />
-                )}
-              </Button>
+              {canCheckIn ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  title={
+                    isActive
+                      ? `Check in · ${fullName}`
+                      : "Check-in needs an active membership"
+                  }
+                  aria-label={`Check in ${fullName}`}
+                  disabled={isCheckingIn || !locationId || !isActive}
+                  onClick={() => {
+                    if (!locationId) return;
+                    void executeCheckIn({
+                      memberId: row.original.memberId,
+                      locationId,
+                      rowId: rowKey,
+                    });
+                  }}
+                >
+                  {isCheckingIn ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                  ) : (
+                    <IconQrcode className="size-4" />
+                  )}
+                </Button>
+              ) : null}
 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-8">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    aria-label={`Actions for ${fullName}`}
+                  >
                     <IconDots className="size-4" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -184,23 +212,27 @@ export function MembersPage() {
                     <IconEye className="mr-2 size-4" />
                     View profile
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() =>
-                      navigate(
-                        `/dashboard/members/${row.original.memberId}/edit`,
-                      )
-                    }
-                  >
-                    <IconEdit className="mr-2 size-4" />
-                    Edit member
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="text-red-600 focus:text-red-600"
-                    onClick={() => setSuspendTarget(row.original)}
-                  >
-                    <IconUserOff className="mr-2 size-4" />
-                    Suspend
-                  </DropdownMenuItem>
+                  {isOwner ? (
+                    <>
+                      <DropdownMenuItem
+                        onClick={() =>
+                          navigate(
+                            `/dashboard/members/${row.original.memberId}/edit`,
+                          )
+                        }
+                      >
+                        <IconEdit className="mr-2 size-4" />
+                        Edit member
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="text-red-600 focus:text-red-600"
+                        onClick={() => setSuspendTarget(row.original)}
+                      >
+                        <IconUserOff className="mr-2 size-4" />
+                        Suspend
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -208,7 +240,7 @@ export function MembersPage() {
         },
       },
     ],
-    [navigate, executeCheckIn, loadingRowId],
+    [navigate, executeCheckIn, loadingRowIds, canCheckIn, isOwner],
   );
 
   const filteredMembers = React.useMemo(() => {
@@ -241,10 +273,12 @@ export function MembersPage() {
               Manage your gym members and their information.
             </p>
           </div>
-          <Button onClick={() => navigate("/dashboard/members/new")}>
-            <IconPlus className="h-4 w-4 " />
-            Add Member
-          </Button>
+          {isOwner ? (
+            <Button onClick={() => navigate("/dashboard/members/new")}>
+              <IconPlus className="h-4 w-4 " />
+              Add Member
+            </Button>
+          ) : null}
         </div>
 
         <div className="px-4 lg:px-6">
@@ -261,17 +295,24 @@ export function MembersPage() {
             locationDisabled={locationsLoading}
             dateValue={dateFilter}
             onDateChange={setDateFilter}
-            showExportButton={false}
           />
 
-          <DataTable
-            data={filteredMembers}
-            columns={membersColumns}
-            enableTabs={false}
-            getRowId={(row) => row.id}
-            emptyMessage="No members found."
-            isLoading={isLoading}
-          />
+          {error ? (
+            <QueryError
+              title="We couldn't load members"
+              error={error}
+              onRetry={() => void refetch()}
+            />
+          ) : (
+            <DataTable
+              data={filteredMembers}
+              columns={membersColumns}
+              enableTabs={false}
+              getRowId={(row) => row.id}
+              emptyMessage="No members found."
+              isLoading={isLoading}
+            />
+          )}
         </div>
       </div>
 
@@ -283,9 +324,9 @@ export function MembersPage() {
           <DialogHeader>
             <DialogTitle>Suspend member?</DialogTitle>
             <DialogDescription>
-              This is a UI-only action for now.{" "}
+              Suspending members isn't available yet.{" "}
               {suspendTarget
-                ? `${subscriptionMemberFullName(suspendTarget.member)} will be marked as suspended in the interface.`
+                ? `${subscriptionMemberFullName(suspendTarget.member)} will not be suspended.`
                 : ""}
             </DialogDescription>
           </DialogHeader>
@@ -296,10 +337,9 @@ export function MembersPage() {
             <Button
               variant="destructive"
               onClick={() => {
-                if (!suspendTarget) return;
-                showSuccess(
-                  "Member suspended",
-                  `${subscriptionMemberFullName(suspendTarget.member)} has been suspended.`,
+                showInfo(
+                  "Not available yet",
+                  "Suspending members isn't available yet. No changes were made.",
                 );
                 setSuspendTarget(null);
               }}

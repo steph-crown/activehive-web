@@ -40,6 +40,9 @@ import type { Subscription } from "../types";
 import { SUBSCRIPTION_STATUS } from "../types";
 import { useMembershipPlansQuery } from "@/features/membership-plans/services";
 import { subscriptionMemberFullName } from "@/features/members/lib/subscription-display";
+import { formatPlanDuration } from "@/features/membership-plans/constants/durations";
+import { localCalendarDateKey } from "@/lib/display-datetime";
+import { formatNgn } from "@/lib/format-ngn";
 
 // Update Status Modal
 const updateStatusSchema = yup.object({
@@ -50,10 +53,11 @@ const updateStatusSchema = yup.object({
       SUBSCRIPTION_STATUS.EXPIRED,
       SUBSCRIPTION_STATUS.CANCELLED,
       SUBSCRIPTION_STATUS.PENDING,
+      SUBSCRIPTION_STATUS.SUSPENDED,
     ])
     .required(),
-  reason: yup.string().optional(),
-  endDate: yup.string().optional(),
+  reason: yup.string().default(""),
+  endDate: yup.string().default(""),
 });
 
 type UpdateStatusFormValues = yup.InferType<typeof updateStatusSchema>;
@@ -75,23 +79,11 @@ export function UpdateSubscriptionStatusModal({
   const { mutateAsync: updateStatus, isPending } =
     useUpdateSubscriptionStatusMutation();
 
-  const getValidStatus = (status: string): UpdateStatusFormValues["status"] => {
-    if (
-      status === SUBSCRIPTION_STATUS.ACTIVE ||
-      status === SUBSCRIPTION_STATUS.EXPIRED ||
-      status === SUBSCRIPTION_STATUS.CANCELLED ||
-      status === SUBSCRIPTION_STATUS.PENDING
-    ) {
-      return status;
-    }
-    return SUBSCRIPTION_STATUS.ACTIVE;
-  };
-
   const form = useForm<UpdateStatusFormValues>({
-    resolver: yupResolver(updateStatusSchema) as any,
+    resolver: yupResolver(updateStatusSchema),
     defaultValues: {
       status: subscription
-        ? getValidStatus(subscription.status)
+        ? subscription.status
         : SUBSCRIPTION_STATUS.ACTIVE,
       reason: "",
       endDate: "",
@@ -101,9 +93,9 @@ export function UpdateSubscriptionStatusModal({
   React.useEffect(() => {
     if (subscription) {
       form.reset({
-        status: getValidStatus(subscription.status),
+        status: subscription.status,
         reason: "",
-        endDate: subscription.endDate.split("T")[0],
+        endDate: localCalendarDateKey(subscription.endDate) ?? "",
       });
     }
   }, [subscription, form]);
@@ -115,11 +107,13 @@ export function UpdateSubscriptionStatusModal({
       await updateStatus({
         id: subscription.id,
         payload: {
-          status: data.status as any,
+          status: data.status,
           reason: data.reason || undefined,
-          endDate: data.endDate
-            ? new Date(data.endDate).toISOString()
-            : undefined,
+          // Re-sending an unchanged date would cut the stored end time to midnight.
+          endDate:
+            data.endDate && form.formState.dirtyFields.endDate
+              ? new Date(`${data.endDate}T23:59:59`).toISOString()
+              : undefined,
         },
       });
       showSuccess("Success", "Subscription status updated successfully!");
@@ -168,6 +162,9 @@ export function UpdateSubscriptionStatusModal({
                       </SelectItem>
                       <SelectItem value={SUBSCRIPTION_STATUS.PENDING}>
                         Pending
+                      </SelectItem>
+                      <SelectItem value={SUBSCRIPTION_STATUS.SUSPENDED}>
+                        Suspended
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -232,7 +229,7 @@ export function UpdateSubscriptionStatusModal({
 
 // Cancel Subscription Modal
 const cancelSchema = yup.object({
-  reason: yup.string().optional(),
+  reason: yup.string().default(""),
 });
 
 type CancelFormValues = yup.InferType<typeof cancelSchema>;
@@ -255,11 +252,16 @@ export function CancelSubscriptionModal({
     useCancelSubscriptionMutation();
 
   const form = useForm<CancelFormValues>({
-    resolver: yupResolver(cancelSchema) as any,
+    resolver: yupResolver(cancelSchema),
     defaultValues: {
       reason: "",
     },
   });
+
+  // A reason typed for one subscription must not carry over to the next.
+  React.useEffect(() => {
+    if (open) form.reset({ reason: "" });
+  }, [open, subscription?.id, form]);
 
   const onSubmit = async (data: CancelFormValues) => {
     if (!subscription) return;
@@ -354,7 +356,7 @@ export function ChangeSubscriptionPlanModal({
     useMembershipPlansQuery(subscription?.location?.id);
 
   const form = useForm<ChangePlanFormValues>({
-    resolver: yupResolver(changePlanSchema) as any,
+    resolver: yupResolver(changePlanSchema),
     defaultValues: {
       newPlanId: "",
       prorate: false,
@@ -364,8 +366,9 @@ export function ChangeSubscriptionPlanModal({
 
   React.useEffect(() => {
     if (subscription) {
+      // Start empty: the current plan isn't a valid choice.
       form.reset({
-        newPlanId: subscription.membershipPlanId,
+        newPlanId: "",
         prorate: false,
         extendEndDate: true,
       });
@@ -435,7 +438,8 @@ export function ChangeSubscriptionPlanModal({
                       ) : (
                         availablePlans.map((plan) => (
                           <SelectItem key={plan.id} value={plan.id}>
-                            {plan.name} - ${plan.price}/{plan.duration}
+                            {plan.name} - {formatNgn(Number(plan.price) || 0)} /{" "}
+                            {formatPlanDuration(plan.duration)}
                           </SelectItem>
                         ))
                       )}
@@ -475,7 +479,8 @@ export function ChangeSubscriptionPlanModal({
                   <div className="space-y-0.5">
                     <FormLabel>Extend End Date</FormLabel>
                     <div className="text-sm text-muted-foreground">
-                      Calculate end date from current date using new plan duration
+                      Add the new plan's duration to the later of the current end
+                      date and today
                     </div>
                   </div>
                   <FormControl>

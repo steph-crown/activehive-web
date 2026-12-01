@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { useForm } from "react-hook-form";
+import { useCooldown } from "@/hooks/use-cooldown";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -31,14 +32,14 @@ import {
   type OtpFormValues,
 } from "@/features/gym-owner-registration/schema";
 
+const RESEND_COOLDOWN_SECONDS = 30;
+
 export function OtpForm({ className, ...props }: React.ComponentProps<"form">) {
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
   const email = useGymOwnerRegistrationStore((state) => state.email);
   const sessionId = useGymOwnerRegistrationStore((state) => state.sessionId);
-  const setStepStatus = useGymOwnerRegistrationStore(
-    (state) => state.setStepStatus
-  );
+  const { secondsLeft, startCooldown } = useCooldown(RESEND_COOLDOWN_SECONDS);
   const { mutateAsync: verifyEmail, isPending } = useVerifyEmailMutation();
   const { mutateAsync: resendEmail, isPending: isResending } =
     useResendVerificationMutation();
@@ -57,7 +58,6 @@ export function OtpForm({ className, ...props }: React.ComponentProps<"form">) {
   const onSubmit = async (data: OtpFormValues) => {
     try {
       const response = await verifyEmail({ email, otp: data.otp });
-      setStepStatus(2, "pending");
       showSuccess(
         "Success",
         response.message ?? "Email verified. You can now proceed."
@@ -76,6 +76,7 @@ export function OtpForm({ className, ...props }: React.ComponentProps<"form">) {
     try {
       const response = await resendEmail({ email });
       showSuccess("Success", response.message ?? "OTP sent. Check your inbox.");
+      startCooldown();
       form.reset();
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Unable to resend OTP."));
@@ -155,10 +156,10 @@ export function OtpForm({ className, ...props }: React.ComponentProps<"form">) {
               variant="link"
               className="h-auto ml-auto p-0 text-sm underline underline-offset-4"
               onClick={() => void handleResend()}
-              disabled={isPending}
+              disabled={isResending || secondsLeft > 0}
               loading={isResending}
             >
-              Resend OTP
+              {secondsLeft > 0 ? `Resend OTP in ${secondsLeft}s` : "Resend OTP"}
             </Button>
           </div>
         </div>

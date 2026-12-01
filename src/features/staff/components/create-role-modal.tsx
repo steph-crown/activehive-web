@@ -1,3 +1,4 @@
+import * as React from "react";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,8 +23,8 @@ import { yupResolver } from "@hookform/resolvers/yup";
 import { useForm } from "react-hook-form";
 import * as yup from "yup";
 import { useCreateRoleMutation } from "../services";
-import { PERMISSION_FEATURE_GROUPS } from "../constants/permission-groups";
-import { PermissionsSelect } from "./permissions-select";
+import type { Role } from "../types";
+import { RolePermissionsField } from "./role-permissions-field";
 
 const createRoleSchema = yup.object({
   name: yup.string().required("Name is required"),
@@ -40,7 +41,7 @@ type CreateRoleFormValues = yup.InferType<typeof createRoleSchema>;
 interface CreateRoleModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSuccess: () => void;
+  onSuccess: (role: Role) => void;
 }
 
 export function CreateRoleModal({
@@ -60,6 +61,11 @@ export function CreateRoleModal({
     },
   });
 
+  // Start clean each time, whether the last attempt was saved or cancelled.
+  React.useEffect(() => {
+    if (open) form.reset();
+  }, [open, form]);
+
   const onSubmit = async (data: CreateRoleFormValues) => {
     try {
       const payload = {
@@ -67,10 +73,10 @@ export function CreateRoleModal({
         description: data.description?.trim() ?? "",
         permissionCodes: data.permissionCodes,
       };
-      await createRole(payload);
+      const role = await createRole(payload);
       showSuccess("Success", "Role created successfully!");
-      form.reset();
-      onSuccess();
+      onOpenChange(false);
+      onSuccess(role);
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Failed to create role."));
     }
@@ -133,8 +139,7 @@ export function CreateRoleModal({
                     pick specific permissions.
                   </p>
                   <FormControl>
-                    <PermissionsSelect
-                      groups={PERMISSION_FEATURE_GROUPS}
+                    <RolePermissionsField
                       value={form.watch("permissionCodes")}
                       onChange={(next) =>
                         form.setValue("permissionCodes", next)

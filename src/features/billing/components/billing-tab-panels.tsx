@@ -6,7 +6,8 @@ import { TabsContent } from "@/components/ui/tabs";
 import {
   formatBillingDate,
   formatBillingDateTime,
-  formatMonthlyPriceNgn,
+  formatPlanPrice,
+  getNextPaymentLabel,
   getSubscriptionStatusBadgeVariant,
 } from "../lib/billing-display";
 import type { MySubscriptionResponse } from "../types";
@@ -38,20 +39,6 @@ type BillingTabPanelsProps = {
 
 export function BillingTabPanels({ data }: BillingTabPanelsProps) {
   const sub = data.subscription;
-  const owner = sub.gymOwner;
-  const gym = sub.gym;
-  const addr = gym?.address ?? null;
-
-  const addressBlock = addr
-    ? [
-        addr.street,
-        [addr.city, addr.state, addr.zipCode].filter(Boolean).join(", "),
-        addr.country,
-      ]
-        .filter(Boolean)
-        .join("\n")
-    : "";
-
   return (
     <>
       <TabsContent value="overview" className="mt-4 space-y-4">
@@ -75,9 +62,12 @@ export function BillingTabPanels({ data }: BillingTabPanelsProps) {
                 </Badge>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-muted-foreground">Monthly price</span>
+                <span className="text-muted-foreground">Price</span>
                 <span className="text-right font-medium">
-                  {formatMonthlyPriceNgn(sub.monthlyPrice)}
+                  {formatPlanPrice(
+                    sub.monthlyPrice,
+                    sub.platformPlan?.billingPeriod,
+                  )}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-4">
@@ -117,17 +107,6 @@ export function BillingTabPanels({ data }: BillingTabPanelsProps) {
               </Card>
             )}
 
-          {/* <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
-            <SectionHeading>Manage plan</SectionHeading>
-            <p className="text-muted-foreground mt-2 text-sm">
-              {data.isTrial
-                ? "Your trial won’t last forever — pick a paid plan to keep every feature when it ends."
-                : "Switch to a different plan when your gym’s needs change. Billing updates apply on your next cycle."}
-            </p>
-            <Button className="mt-6 w-full sm:w-auto" onClick={onChangePlan}>
-              Change plan
-            </Button>
-          </Card> */}
         </div>
       </TabsContent>
 
@@ -173,7 +152,7 @@ export function BillingTabPanels({ data }: BillingTabPanelsProps) {
             />
             <LabeledRow
               label="Next payment"
-              value={formatBillingDate(sub.nextPaymentDate)}
+              value={getNextPaymentLabel(data)}
             />
           </div>
         </Card>
@@ -193,38 +172,6 @@ export function BillingTabPanels({ data }: BillingTabPanelsProps) {
             </div>
           </Card>
         )}
-      </TabsContent>
-
-      <TabsContent value="organization" className="mt-4 space-y-4">
-        <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
-          <SectionHeading>Gym owner</SectionHeading>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <LabeledRow
-              label="Name"
-              value={`${owner.firstName} ${owner.lastName}`.trim() || "—"}
-            />
-            <LabeledRow label="Email" value={owner.email || "—"} />
-            <LabeledRow
-              label="Phone"
-              value={owner.phoneNumber?.trim() || "—"}
-            />
-          </div>
-        </Card>
-
-        <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
-          <SectionHeading>Gym</SectionHeading>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <LabeledRow label="Gym name" value={gym?.name || "—"} />
-            <LabeledRow label="Email" value={gym?.email || "—"} />
-            <LabeledRow label="Phone" value={gym?.phoneNumber || "—"} />
-            <div className="space-y-1.5 sm:col-span-2">
-              <p className="text-xs font-semibold text-foreground">Address</p>
-              <div className="min-h-[72px] rounded-md border border-[#F4F4F4] bg-muted/50 px-3 py-2 text-sm text-foreground whitespace-pre-wrap">
-                {addressBlock || "—"}
-              </div>
-            </div>
-          </div>
-        </Card>
       </TabsContent>
     </>
   );

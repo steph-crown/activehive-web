@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { useEffect, useRef } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { yupResolver } from "@hookform/resolvers/yup";
+import * as yup from "yup";
 
+import { MemberSearchDropdown } from "@/components/molecules/member-search-dropdown";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,6 +14,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -18,12 +29,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { MemberSearchDropdown } from "@/components/molecules/member-search-dropdown";
 import { useLocationsQuery } from "@/features/locations/services";
+import { useSelectedLocationId } from "@/hooks/use-selected-location";
 import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
-import { useLocationStore } from "@/store";
 import { useCreateCheckInMutation } from "../services";
+
+const schema = yup.object({
+  locationId: yup.string().required("Select a location"),
+  memberId: yup.string().required("Select a member to check in"),
+  notes: yup.string().defined(),
+});
+
+type Values = yup.InferType<typeof schema>;
 
 type QuickCheckInDialogProps = {
   open: boolean;
@@ -35,145 +53,148 @@ export function QuickCheckInDialog({
   onOpenChange,
 }: Readonly<QuickCheckInDialogProps>) {
   const { showSuccess, showError } = useToast();
-  const { selectedLocationId } = useLocationStore();
+  const selectedLocationId = useSelectedLocationId();
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
   const { mutateAsync: createCheckIn, isPending } = useCreateCheckInMutation();
+  const form = useForm<Values>({
+    resolver: yupResolver(schema),
+    defaultValues: { locationId: "", memberId: "", notes: "" },
+  });
+  const locationId = useWatch({ control: form.control, name: "locationId" });
+  const defaultLocationId = selectedLocationId ?? locations?.[0]?.id ?? "";
 
-  const [memberId, setMemberId] = useState("");
-  const [locationId, setLocationId] = useState("");
-  const [notes, setNotes] = useState("");
-
+  // Reset on opening only; a background refetch must not clear what was typed.
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (!open) return;
-    setMemberId("");
-    setNotes("");
-    const nextLocation =
-      selectedLocationId ??
-      locations?.[0]?.id ??
-      "";
-    setLocationId(nextLocation);
-  }, [open, selectedLocationId, locations]);
+    if (open && !wasOpen.current) {
+      form.reset({ locationId: "", memberId: "", notes: "" });
+    }
+    wasOpen.current = open;
+  }, [open, form]);
+  useEffect(() => {
+    if (open && !form.getValues("locationId") && defaultLocationId) {
+      form.setValue("locationId", defaultLocationId);
+    }
+  }, [open, defaultLocationId, form]);
 
-  const handleSubmit = async () => {
-    if (!memberId.trim()) {
-      showError("Missing member", "Select a member to check in.");
-      return;
-    }
-    if (!locationId.trim()) {
-      showError("Missing location", "Select a location.");
-      return;
-    }
+  const onSubmit = async (values: Values) => {
     try {
       await createCheckIn({
-        memberId: memberId.trim(),
-        locationId: locationId.trim(),
-        ...(notes.trim() && { notes: notes.trim() }),
+        memberId: values.memberId,
+        locationId: values.locationId,
+        notes: values.notes.trim() || undefined,
       });
       showSuccess("Check-in recorded", "The member has been checked in.");
       onOpenChange(false);
     } catch (error) {
-      const message = getApiErrorMessage(
-        error,
-        "Failed to create check-in.",
+      showError(
+        "Check-in failed",
+        getApiErrorMessage(error, "Failed to create check-in."),
       );
-      showError("Check-in failed", message);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="border-[#F4F4F4]">
+    <Dialog open={open} onOpenChange={(next) => !isPending && onOpenChange(next)}>
+      <DialogContent>
         <DialogHeader>
-          <DialogTitle className="text-3xl uppercase">
-            Quick Check-In
-          </DialogTitle>
-
+          <DialogTitle className="text-3xl uppercase">Quick Check-In</DialogTitle>
           <DialogDescription>
             Search member and record an attendance check-in.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-5 py-2">
-          <div className="grid gap-2">
-            <label className="text-sm font-medium" htmlFor="quick-checkin-member">
-              Member *
-            </label>
-            <MemberSearchDropdown
-              value={memberId}
-              onValueChange={setMemberId}
-              placeholder="Search member…"
+        <Form {...form}>
+          <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="grid gap-5 py-2">
+            <FormField
+              control={form.control}
+              name="locationId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Location *</FormLabel>
+                  <Select
+                    value={field.value}
+                    onValueChange={(value) => {
+                      field.onChange(value);
+                      // Membership plans can be tied to a branch.
+                      form.setValue("memberId", "");
+                    }}
+                    disabled={locationsLoading}
+                  >
+                    <FormControl>
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Select location" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {(locations ?? []).map((loc) => (
+                        <SelectItem key={loc.id} value={loc.id}>
+                          {loc.locationName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
             />
-          </div>
 
-          <div className="grid gap-2">
-            <span className="text-sm font-medium">Check-in method</span>
-            <Select value="manual" disabled>
-              <SelectTrigger className="w-full" disabled aria-readonly>
-                <SelectValue>Manual</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="manual">Manual</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="grid gap-2">
-            <label className="text-sm font-medium" htmlFor="quick-checkin-location">
-              Location *
-            </label>
-            <Select
-              value={locationId || undefined}
-              onValueChange={setLocationId}
-              disabled={locationsLoading}
-            >
-              <SelectTrigger id="quick-checkin-location" className="w-full">
-                <SelectValue placeholder="Select location" />
-              </SelectTrigger>
-              <SelectContent>
-                {(locations ?? []).map((loc) => (
-                  <SelectItem key={loc.id} value={loc.id}>
-                    {loc.locationName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="grid gap-2">
-            <label className="text-sm font-medium" htmlFor="quick-checkin-notes">
-              Notes (optional)
-            </label>
-            <Textarea
-              id="quick-checkin-notes"
-              rows={2}
-              placeholder="e.g. Member arrived early for class"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="resize-none"
+            <FormField
+              control={form.control}
+              name="memberId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Member *</FormLabel>
+                  <MemberSearchDropdown
+                    key={locationId}
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    locationId={locationId || undefined}
+                    disabled={!locationId}
+                    activeOnly
+                    placeholder={locationId ? "Search member…" : "Select a location first"}
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    Only members with an active membership at this location are listed.
+                  </p>
+                  <FormMessage />
+                </FormItem>
+              )}
             />
-          </div>
 
-          <div className="flex items-start gap-2 rounded-md bg-muted/50 px-3 py-3 text-sm text-muted-foreground">
-            <IconAlertTriangle className="mt-0.5 size-4 shrink-0" />
-            <span>
-              Members with incomplete profiles will receive a warning during
-              check-in.
-            </span>
-          </div>
-        </div>
+            <FormField
+              control={form.control}
+              name="notes"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Notes (optional)</FormLabel>
+                  <FormControl>
+                    <Textarea
+                      rows={2}
+                      placeholder="e.g. Member arrived early for class"
+                      className="resize-none"
+                      {...field}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
 
-        <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={isPending}
-          >
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} loading={isPending}>
-            Check In
-          </Button>
-        </DialogFooter>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={isPending}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" loading={isPending}>
+                Check In
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

@@ -1,4 +1,5 @@
 import { DataTable } from "@/components/molecules/data-table";
+import { QueryError } from "@/components/molecules/query-error";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -54,7 +55,7 @@ export function RolesTab() {
   const [detailsOpen, setDetailsOpen] = React.useState(false);
   const [editingRole, setEditingRole] = React.useState<Role | null>(null);
   const [editOpen, setEditOpen] = React.useState(false);
-  const { data: roles, isLoading, refetch } = useAvailableRolesQuery();
+  const { data: roles, isLoading, error, refetch } = useAvailableRolesQuery();
 
   const openDetails = React.useCallback((role: Role) => {
     setViewingRole(role);
@@ -112,6 +113,8 @@ export function RolesTab() {
               size="icon"
               className="size-8 shrink-0"
               aria-label={`Edit ${row.original.name}`}
+              // The API refuses changes to built-in roles.
+              disabled={row.original.isSystem}
               onClick={() => openEdit(row.original)}
             >
               <IconEdit className="size-4" />
@@ -134,8 +137,7 @@ export function RolesTab() {
   );
 
   const handleModalSuccess = () => {
-    refetch();
-    setIsCreateModalOpen(false);
+    void refetch();
   };
 
   return (
@@ -154,14 +156,22 @@ export function RolesTab() {
           </Button>
         </div>
 
-        <DataTable
-          data={roles || []}
-          columns={columns}
-          enableTabs={false}
-          getRowId={(row) => row.id}
-          emptyMessage="No roles found."
-          isLoading={isLoading}
-        />
+        {error ? (
+          <QueryError
+            title="We couldn't load roles"
+            error={error}
+            onRetry={() => void refetch()}
+          />
+        ) : (
+          <DataTable
+            data={roles || []}
+            columns={columns}
+            enableTabs={false}
+            getRowId={(row) => row.id}
+            emptyMessage="No roles found."
+            isLoading={isLoading}
+          />
+        )}
 
         <CreateRoleModal
           open={isCreateModalOpen}

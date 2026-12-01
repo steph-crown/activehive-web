@@ -1,3 +1,4 @@
+import { useEffectiveLocationFilter } from "@/hooks/use-selected-location";
 import { DataTable } from "@/components/molecules/data-table";
 import { TableFilterBar } from "@/components/molecules/table-filter-bar";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +20,10 @@ import {
   staffFullName,
   staffPhone,
   staffSearchBlob,
+  staffDisplayStatus,
+  staffStatusVariant,
 } from "../lib/staff-display";
+import { QueryError } from "@/components/molecules/query-error";
 import { useStaffQuery } from "../services";
 import type { Staff } from "../types";
 import { CreateStaffModal } from "./create-staff-modal";
@@ -99,18 +103,12 @@ const staffColumns: ColumnDef<Staff>[] = [
     ),
   },
   {
-    accessorKey: "status",
+    id: "status",
     header: "Status",
     cell: ({ row }) => {
-      const status = row.getValue("status") as string;
-      const variant =
-        status === "active"
-          ? "default"
-          : status === "terminated"
-            ? "destructive"
-            : "secondary";
+      const status = staffDisplayStatus(row.original);
       return (
-        <Badge variant={variant} className="capitalize">
+        <Badge variant={staffStatusVariant(status)} className="capitalize">
           {status}
         </Badge>
       );
@@ -125,11 +123,14 @@ export function StaffPage() {
   const [isAssignLocationsOpen, setIsAssignLocationsOpen] =
     React.useState(false);
   const [isViewStaffOpen, setIsViewStaffOpen] = React.useState(false);
-  const [locationFilter, setLocationFilter] = React.useState("all");
+  const [localLocationFilter, setLocationFilter] = React.useState("all");
+  const locationFilter = useEffectiveLocationFilter(
+    localLocationFilter,
+  );
   const [searchQuery, setSearchQuery] = React.useState("");
   const [dateFilter, setDateFilter] = React.useState("");
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
-  const { data: allStaff, isLoading, refetch } = useStaffQuery();
+  const { data: allStaff, isLoading, error, refetch } = useStaffQuery();
 
   const effectiveLocationId =
     locationFilter === "all" ? undefined : locationFilter;
@@ -233,14 +234,6 @@ export function StaffPage() {
   return (
     <DashboardLayout>
       <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
-        {/* <div className="flex items-center justify-between px-4 lg:px-6">
-          <div>
-            <h1 className="text-3xl font-medium">Staff Management</h1>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Manage your gym staff members and assignments.
-            </p>
-          </div>
-        </div> */}
 
         <div className="px-4 lg:px-6 ">
           <div className="flex items-center justify-between mb-4">
@@ -271,14 +264,22 @@ export function StaffPage() {
             onDateChange={setDateFilter}
           />
 
-          <DataTable
-            data={staff || []}
-            columns={columnsWithActions}
-            enableTabs={false}
-            getRowId={(row) => row.id}
-            emptyMessage="No staff members found."
-            isLoading={isLoading}
-          />
+          {error ? (
+            <QueryError
+              title="We couldn't load staff"
+              error={error}
+              onRetry={() => void refetch()}
+            />
+          ) : (
+            <DataTable
+              data={staff || []}
+              columns={columnsWithActions}
+              enableTabs={false}
+              getRowId={(row) => row.id}
+              emptyMessage="No staff members found."
+              isLoading={isLoading}
+            />
+          )}
         </div>
       </div>
 

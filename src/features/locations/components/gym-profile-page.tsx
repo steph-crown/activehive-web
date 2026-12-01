@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { QueryError } from "@/components/molecules/query-error";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -7,7 +8,6 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
 import { useToast } from "@/hooks/use-toast";
-import { useUpload } from "@/hooks/use-upload";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import type { GymOwnerProfile, GymOwnerProfilePatchPayload } from "../types";
 import {
@@ -43,20 +43,11 @@ function profileToForm(profile: GymOwnerProfile): GymProfileForm {
   };
 }
 
-function formToPatchPayload(form: GymProfileForm): GymOwnerProfilePatchPayload {
-  return {
-    gymName: form.gymName,
-    businessRegistrationNumber: form.businessRegistrationNumber,
-    description: form.description,
-    gymEmail: form.gymEmail,
-    gymPhone: form.gymPhone,
-    website: form.website,
-    instagram: form.instagram,
-    facebook: form.facebook,
-    twitterX: form.twitterX,
-    logoUrl: form.logoUrl,
-  };
-}
+const EDITABLE_FIELDS = ["website", "instagram", "facebook", "twitterX"] as const;
+type EditableField = (typeof EDITABLE_FIELDS)[number];
+
+const isWebAddress = (value: string) =>
+  !value || /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(value);
 
 type FieldProps = {
   label: string;
@@ -107,45 +98,33 @@ function ProfileField({
 }
 
 export function GymProfilePage() {
-  const { data: profile, isLoading, isError, error } = useGymProfileQuery();
+  const { data: profile, isLoading, isError, error, refetch } =
+    useGymProfileQuery();
   const patchMutation = usePatchGymProfileMutation();
   const { showSuccess, showError } = useToast();
-  const [formData, setFormData] = useState<GymProfileForm | null>(null);
-  const logoInputRef = useRef<HTMLInputElement | null>(null);
-  const { upload, isUploading } = useUpload();
+  // Only what has been typed; everything else follows the latest server data.
+  const [edits, setEdits] = useState<Partial<Record<EditableField, string>>>({});
 
-  useEffect(() => {
-    if (!profile) return;
-    setFormData((prev) => (prev === null ? profileToForm(profile) : prev));
-  }, [profile]);
+  const formData = profile ? { ...profileToForm(profile), ...edits } : null;
+  const changed = EDITABLE_FIELDS.filter(
+    (field) => edits[field] !== undefined && edits[field] !== (profile?.[field] ?? ""),
+  );
 
-  const updateField = (field: keyof GymProfileForm, value: string) => {
-    setFormData((prev) => (prev ? { ...prev, [field]: value } : prev));
-  };
-
-  const handleLogoUpload = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      const uploadedUrl = await upload(file, "gym/profile/logo");
-      updateField("logoUrl", uploadedUrl);
-    } catch {
-      showError(
-        "Upload failed",
-        "We could not upload the logo. Try again or use a smaller image.",
-      );
-    }
-  };
-
-  const handleCancel = () => {
-    if (!profile) return;
-    setFormData(profileToForm(profile));
+  const updateField = (field: EditableField, value: string) => {
+    setEdits((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleSave = () => {
-    if (!formData) return;
-    patchMutation.mutate(formToPatchPayload(formData), {
-      onSuccess: (updated) => {
-        setFormData(profileToForm(updated));
+    const payload: GymOwnerProfilePatchPayload = Object.fromEntries(
+      changed.map((field) => [field, (edits[field] ?? "").trim()]),
+    );
+    if (payload.website !== undefined && !isWebAddress(payload.website)) {
+      showError("Check the website", "Enter a web address such as yourgym.com.");
+      return;
+    }
+    patchMutation.mutate(payload, {
+      onSuccess: () => {
+        setEdits({});
         showSuccess("Profile updated", "Your gym profile was saved.");
       },
       onError: (err) => {
@@ -159,8 +138,8 @@ export function GymProfilePage() {
 
   const loading = isLoading;
   const saving = patchMutation.isPending;
-  const fieldsDisabled = saving || isUploading;
   const canEdit = formData !== null && !loading && !isError;
+  const canSave = canEdit && !saving && changed.length > 0;
 
   return (
     <DashboardLayout>
@@ -183,44 +162,41 @@ export function GymProfilePage() {
               </div>
             </Card>
           ) : isError ? (
-            <Card className="gap-6 border-[#F4F4F4] bg-white p-6 shadow-none">
-              <p className="text-muted-foreground text-sm">
-                {getApiErrorMessage(
-                  error,
-                  "Could not load gym profile. Try again later.",
-                )}
-              </p>
-            </Card>
+            <QueryError
+              title="Could not load gym profile"
+              error={error}
+              onRetry={() => void refetch()}
+            />
           ) : (
             <Card className="gap-6 border-[#F4F4F4] bg-white p-6 shadow-none">
               <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
                 <div className="grid gap-6">
                   <div className="grid gap-4">
                     <h2 className="text-lg font-semibold">Basic Information</h2>
+                    <p className="text-muted-foreground text-sm">
+                      Greyed-out details and the logo can't be edited here yet.
+                      Contact support if they need to change.
+                    </p>
                     <Card className="gap-4 border-[#F4F4F4] p-5 shadow-none">
                       <ProfileField
                         label="Gym Name"
                         required
                         value={formData?.gymName ?? ""}
-                        onChange={(value) => updateField("gymName", value)}
+                        onChange={() => undefined}
                         placeholder="Enter gym name"
                         disabled
                       />
                       <ProfileField
                         label="Business Registration #"
                         value={formData?.businessRegistrationNumber ?? ""}
-                        onChange={(value) =>
-                          updateField("businessRegistrationNumber", value)
-                        }
+                        onChange={() => undefined}
                         placeholder="Enter registration number"
                         disabled
                       />
                       <ProfileField
                         label="Description"
                         value={formData?.description ?? ""}
-                        onChange={(value) =>
-                          updateField("description", value)
-                        }
+                        onChange={() => undefined}
                         placeholder="Enter gym description"
                         textarea
                         disabled
@@ -234,7 +210,7 @@ export function GymProfilePage() {
                       <ProfileField
                         label="Gym Email"
                         value={formData?.gymEmail ?? ""}
-                        onChange={(value) => updateField("gymEmail", value)}
+                        onChange={() => undefined}
                         placeholder="Enter gym email"
                         type="email"
                         disabled
@@ -242,7 +218,7 @@ export function GymProfilePage() {
                       <ProfileField
                         label="Gym Phone"
                         value={formData?.gymPhone ?? ""}
-                        onChange={(value) => updateField("gymPhone", value)}
+                        onChange={() => undefined}
                         placeholder="Enter gym phone"
                         disabled
                       />
@@ -251,29 +227,29 @@ export function GymProfilePage() {
                         value={formData?.website ?? ""}
                         onChange={(value) => updateField("website", value)}
                         placeholder="Enter website URL"
-                        type="url"
-                        disabled={!canEdit || fieldsDisabled}
+                        type="text"
+                        disabled={!canEdit || saving}
                       />
                       <ProfileField
                         label="Instagram"
                         value={formData?.instagram ?? ""}
                         onChange={(value) => updateField("instagram", value)}
                         placeholder="Enter Instagram handle"
-                        disabled={!canEdit || fieldsDisabled}
+                        disabled={!canEdit || saving}
                       />
                       <ProfileField
                         label="Facebook"
                         value={formData?.facebook ?? ""}
                         onChange={(value) => updateField("facebook", value)}
                         placeholder="Enter Facebook profile"
-                        disabled={!canEdit || fieldsDisabled}
+                        disabled={!canEdit || saving}
                       />
                       <ProfileField
                         label="Twitter / X"
                         value={formData?.twitterX ?? ""}
                         onChange={(value) => updateField("twitterX", value)}
                         placeholder="Enter X handle"
-                        disabled={!canEdit || fieldsDisabled}
+                        disabled={!canEdit || saving}
                       />
                     </Card>
                   </div>
@@ -296,29 +272,7 @@ export function GymProfilePage() {
                           ) : null}
                           <AvatarFallback>GYM</AvatarFallback>
                         </Avatar>
-                        <div className="grid gap-1">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled
-                            onClick={() => logoInputRef.current?.click()}
-                          >
-                            {isUploading ? "Uploading..." : "Upload"}
-                          </Button>
-                          <p className="text-muted-foreground text-xs">
-                            PNG or JPG (2MB max)
-                          </p>
-                        </div>
                       </div>
-                      <input
-                        ref={logoInputRef}
-                        type="file"
-                        className="hidden"
-                        accept="image/png,image/jpeg"
-                        onChange={(event) =>
-                          void handleLogoUpload(event.target.files?.[0])
-                        }
-                      />
                     </div>
                   </Card>
                 </div>
@@ -330,8 +284,8 @@ export function GymProfilePage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={handleCancel}
-                  disabled={!canEdit || saving || isUploading}
+                  onClick={() => setEdits({})}
+                  disabled={saving || changed.length === 0}
                 >
                   Cancel
                 </Button>
@@ -339,7 +293,7 @@ export function GymProfilePage() {
                   type="button"
                   onClick={handleSave}
                   loading={saving}
-                  disabled={!canEdit || saving || isUploading}
+                  disabled={!canSave}
                 >
                   Save changes
                 </Button>

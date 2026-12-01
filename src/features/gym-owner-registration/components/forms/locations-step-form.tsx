@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { useForm, useFieldArray, useWatch, type FieldErrors } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { ChevronDown } from "lucide-react";
@@ -26,6 +26,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   useLocationsStepMutation,
   useCompleteRegistrationMutation,
+  useSessionStatusQuery,
 } from "@/features/gym-owner-registration/services";
 import { useGymOwnerRegistrationStore } from "@/store";
 import { MissingSessionCard } from "../missing-session-card";
@@ -35,7 +36,7 @@ import {
   type LocationsFormValues,
 } from "@/features/gym-owner-registration/schema";
 import type { LocationPayload } from "@/features/gym-owner-registration/types";
-import { useUpload } from "@/hooks/use-upload";
+import { toCoverImageDataUrl } from "../../lib/cover-image";
 import { NIGERIA_STATES } from "@/features/gym-owner-registration/constants/nigeria-states";
 import {
   ONBOARDING_COUNTRY,
@@ -50,14 +51,17 @@ export function LocationsStepForm({
   const { showSuccess, showError } = useToast();
   const sessionId = useGymOwnerRegistrationStore((state) => state.sessionId);
   const registrationEmail = useGymOwnerRegistrationStore((state) => state.email);
-  const setStepStatus = useGymOwnerRegistrationStore(
-    (state) => state.setStepStatus,
-  );
+  const resetRegistration = useGymOwnerRegistrationStore((state) => state.reset);
+  const { data: sessionStatus } = useSessionStatusQuery(sessionId);
+  // Step 4 creates payment accounts on the server, so it must never run twice.
+  const [locationsSaved, setLocationsSaved] = useState(false);
+  const alreadySaved =
+    locationsSaved || Boolean(sessionStatus?.stepsCompleted.step4);
   const { mutateAsync: submitLocations, isPending } =
     useLocationsStepMutation();
   const { mutateAsync: completeRegistration, isPending: isCompleting } =
     useCompleteRegistrationMutation();
-  const { upload, isUploading } = useUpload();
+  const [isPreparing, setIsPreparing] = useState(false);
   const [isSkipping, setIsSkipping] = useState(false);
   const [openItems, setOpenItems] = useState<Set<number>>(new Set([0]));
   const [hqError, setHqError] = useState<string | null>(null);
@@ -76,7 +80,6 @@ export function LocationsStepForm({
           email: registrationEmail ?? "",
           isHeadquarters: true,
           coverImageFile: undefined,
-          zipCode: "00000",
         },
       ],
     },
@@ -89,8 +92,24 @@ export function LocationsStepForm({
 
   const watchedLocations = useWatch({ control: form.control, name: "locations" });
 
+  // Declared before the early returns below, which narrow nothing inside closures.
+  const finishRegistration = async (id: string) => {
+    await completeRegistration({ sessionId: id });
+    showSuccess(
+      "Registration complete",
+      "Your application is being reviewed. You'll receive an email once approved.",
+    );
+    // Navigate first so this page never renders without a session.
+    navigate("/pending-approval", { replace: true });
+    resetRegistration();
+  };
+
   if (!sessionId) {
     return <MissingSessionCard />;
+  }
+
+  if (sessionStatus?.completed) {
+    return <Navigate to="/pending-approval" replace />;
   }
 
   const toggleItem = (index: number) => {
@@ -140,13 +159,11 @@ export function LocationsStepForm({
   const onSubmit = async (data: LocationsFormValues) => {
     setHqError(null);
     try {
-      const mappedLocations = [];
+      setIsPreparing(true);
+      const imageCount = data.locations.filter((l) => l.coverImageFile).length;
+      const mappedLocations: LocationPayload[] = [];
       for (const location of data.locations) {
-        let coverImage: string | undefined;
-        if (location.coverImageFile) {
-          coverImage = await upload(location.coverImageFile, "gym-locations");
-        }
-        const payload: LocationPayload = {
+        mappedLocations.push({
           locationName: location.locationName,
           address: location.address,
           city: location.city,
@@ -155,26 +172,24 @@ export function LocationsStepForm({
           phone: location.phone,
           email: location.email,
           isHeadquarters: location.isHeadquarters,
-          zipCode: location.zipCode ?? "0000",
-          coverImage,
-        };
-        mappedLocations.push(payload);
+          // The API requires a postal code that this form doesn't collect.
+          zipCode: location.zipCode || "0000",
+          coverImage: location.coverImageFile
+            ? await toCoverImageDataUrl(location.coverImageFile, imageCount)
+            : undefined,
+        });
       }
       await submitLocations({
         sessionId,
         hasMultipleLocations: data.locations.length > 1,
         locations: mappedLocations,
       });
-      setStepStatus(4, "completed");
-      await completeRegistration({ sessionId });
-      setStepStatus(6, "completed");
-      showSuccess(
-        "Registration complete",
-        "Your application is being reviewed. You'll receive an email once approved.",
-      );
-      navigate("/pending-approval");
+      setLocationsSaved(true);
+      await finishRegistration(sessionId);
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Unable to save locations."));
+    } finally {
+      setIsPreparing(false);
     }
   };
 
@@ -199,25 +214,32 @@ export function LocationsStepForm({
   };
 
   const isFormSubmitBusy =
-    isPending || isUploading || (isCompleting && !isSkipping);
+    isPending || isPreparing || (isCompleting && !isSkipping);
 
   const handleSkip = async () => {
     setIsSkipping(true);
     try {
-      setStepStatus(4, "skipped");
-      await completeRegistration({ sessionId });
-      setStepStatus(6, "completed");
-      showSuccess(
-        "Registration complete",
-        "Your application is being reviewed. You'll receive an email once approved.",
-      );
-      navigate("/pending-approval");
+      await finishRegistration(sessionId);
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Unable to complete registration."));
     } finally {
       setIsSkipping(false);
     }
   };
+
+  if (alreadySaved) {
+    return (
+      <div className="flex flex-col gap-4 text-center">
+        <h1 className="text-2xl font-bold">Your locations are saved</h1>
+        <p className="text-muted-foreground text-sm">
+          Submit your application to send it for review.
+        </p>
+        <Button onClick={() => void handleSkip()} loading={isSkipping}>
+          Submit application
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <Form {...form}>

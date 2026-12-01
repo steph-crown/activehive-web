@@ -34,9 +34,9 @@ function CustomTooltip({ active, payload }: Readonly<CustomTooltipProps>) {
     const item = payload[0].payload;
     if (!item) return null;
     return (
-      <div className="bg-grey-900 space-y-1 rounded-lg px-3 py-2 shadow-lg">
+      <div className="bg-[#1F2937] space-y-1 rounded-lg px-3 py-2 shadow-lg">
         <p className="text-sm font-semibold text-white">{item.name}</p>
-        <p className="text-grey-400 text-xs">
+        <p className="text-xs text-gray-300">
           {item.count} member{item.count === 1 ? "" : "s"} · {item.percentage}%
         </p>
       </div>
@@ -157,7 +157,7 @@ export function MembershipMixChart({
         <div className="flex flex-col gap-4 p-6">
           {!hasData ? (
             <div className="text-muted-foreground flex h-[355px] items-center justify-center text-sm">
-              No membership data for this period.
+              No membership data yet.
             </div>
           ) : (
             <div className="h-[355px] w-full [&_*]:outline-none [&_*]:focus:outline-none">

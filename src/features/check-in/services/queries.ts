@@ -50,17 +50,27 @@ export const checkInsQueryKeys = {
     ] as const,
 };
 
-export function useCheckInsQuery(params: CheckInsListParams) {
+type PollingOptions = { enabled?: boolean; refetchInterval?: number };
+
+export function useCheckInsQuery(
+  params: CheckInsListParams,
+  options?: PollingOptions,
+) {
   return useQuery<CheckInsListResponse>({
     queryKey: checkInsQueryKeys.list(params),
     queryFn: () => checkInsApi.list(params),
     placeholderData: keepPreviousData,
+    ...options,
   });
 }
 
-export function useCheckInsStatsQuery(params: CheckInsStatsParams = {}) {
+export function useCheckInsStatsQuery(
+  params: CheckInsStatsParams = {},
+  options?: PollingOptions,
+) {
   return useQuery<CheckInsStatsResponse>({
     queryKey: checkInsQueryKeys.stats(params),
     queryFn: () => checkInsApi.stats(params),
+    ...options,
   });
 }

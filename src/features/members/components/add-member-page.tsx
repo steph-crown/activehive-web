@@ -1,16 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { useForm, useWatch, type FieldPath } from "react-hook-form";
+import { yupResolver } from "@hookform/resolvers/yup";
 import {
   IconChevronLeft,
   IconChevronRight,
-  IconMail,
   IconUserPlus,
 } from "@tabler/icons-react";
-
+import { QueryError } from "@/components/molecules/query-error";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -21,334 +30,245 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
 import { useLocationsQuery } from "@/features/locations/services";
-import { membershipPlansApi, useMembershipPlansQuery } from "@/features/membership-plans/services";
-import { useTrainersQuery } from "@/features/trainers/services";
+import { CreateMembershipPlanModal } from "@/features/membership-plans/components/create-membership-plan-modal";
+import { formatPlanDuration } from "@/features/membership-plans/constants/durations";
+import { planEndDateKey } from "@/features/membership-plans/lib/plan-dates";
+import {
+  membershipPlansApi,
+  useMembershipPlansQuery,
+} from "@/features/membership-plans/services";
+import {
+  useAssignTrainerToMemberMutation,
+  useTrainersQuery,
+} from "@/features/trainers/services";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useToast } from "@/hooks/use-toast";
-import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { formatNgn } from "@/lib/format-ngn";
-import { useCreateMemberMutation, useMembersQuery } from "../services";
+import { getApiErrorMessage } from "@/lib/get-api-error-message";
+import { toDateKey } from "@/lib/display-datetime";
+import {
+  FITNESS_GOALS,
+  addMemberSchema,
+  type AddMemberValues,
+} from "../lib/add-member-schema";
+import { useCreateMemberMutation } from "../services";
+import { PaymentLinkDialog } from "./payment-link-dialog";
 
-const STEPS = [
-  "Basic Info",
-  "Membership",
-  "Gym Assignment",
-  "Profile & Compliance",
+const STEPS: Array<{ title: string; fields: FieldPath<AddMemberValues>[] }> = [
+  {
+    title: "Basic Info",
+    fields: [
+      "firstName",
+      "lastName",
+      "email",
+      "phoneNumber",
+      "dateOfBirth",
+      "gender",
+      "address",
+    ],
+  },
+  { title: "Gym Assignment", fields: ["locationId", "trainerId"] },
+  {
+    title: "Membership",
+    fields: ["membershipPlanId", "startDate", "promoCode", "paymentMethod"],
+  },
+  {
+    title: "Profile & Compliance",
+    fields: [
+      "profileOption",
+      "emergencyContactName",
+      "emergencyContactRelationship",
+      "emergencyContactPhone",
+      "termsAccepted",
+    ],
+  },
+];
+
+const NO_TRAINER = "none";
+
+const formatPrice = (value: string | number) =>
+  formatNgn(Number(value) || 0, { decimals: true });
+
+const BASIC_FIELDS = [
+  ["firstName", "First Name *", "text"],
+  ["lastName", "Last Name *", "text"],
+  ["email", "Email *", "email"],
+  ["phoneNumber", "Phone Number", "tel"],
+  ["dateOfBirth", "Date of Birth", "date"],
 ] as const;
 
-const FITNESS_GOALS = [
-  "Weight Loss",
-  "Muscle Gain",
-  "General Fitness",
-  "Flexibility",
-  "Endurance",
-  "Strength Training",
-] as const;
-
-type ProfileOption = "fill" | "invite" | null;
-
-type FormState = {
-  firstName: string;
-  lastName: string;
-  email: string;
-  phoneNumber: string;
-  dateOfBirth: string;
-  gender: string;
-  address: string;
-  membershipPlanId: string;
-  startDate: string;
-  endDate: string;
-  promoCode: string;
-  paymentMethod: "online" | "offline";
-  paymentNotes: string;
-  trainer: string;
-  locationId: string;
-  emergencyContactName: string;
-  emergencyContactRelationship: string;
-  emergencyContactPhone: string;
-  medicalConditions: string;
-  injuries: string;
-  allergies: string;
-};
-
-const initialFormState: FormState = {
-  firstName: "",
-  lastName: "",
-  email: "",
-  phoneNumber: "",
-  dateOfBirth: "",
-  gender: "",
-  address: "",
-  membershipPlanId: "",
-  startDate: new Date().toISOString().split("T")[0],
-  endDate: "",
-  promoCode: "",
-  paymentMethod: "online",
-  paymentNotes: "",
-  trainer: "",
-  locationId: "",
-  emergencyContactName: "",
-  emergencyContactRelationship: "",
-  emergencyContactPhone: "",
-  medicalConditions: "",
-  injuries: "",
-  allergies: "",
-};
-
-function addDurationToDate(startDate: string, duration: string) {
-  if (!startDate || !duration) return "";
-
-  const date = new Date(`${startDate}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return "";
-
-  const normalized = duration.toLowerCase();
-  const quantityMatch = normalized.match(/(\d+)/);
-  const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
-
-  if (normalized.includes("quarter")) {
-    date.setMonth(date.getMonth() + quantity * 3);
-  } else if (normalized.includes("month")) {
-    date.setMonth(date.getMonth() + quantity);
-  } else if (normalized.includes("year")) {
-    date.setFullYear(date.getFullYear() + quantity);
-  } else if (normalized.includes("week")) {
-    date.setDate(date.getDate() + quantity * 7);
-  } else if (normalized.includes("day")) {
-    date.setDate(date.getDate() + quantity);
-  } else {
-    return "";
-  }
-
-  return date.toISOString().split("T")[0];
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="bg-card grid gap-4 rounded-md border p-6">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {children}
+    </div>
+  );
 }
 
-function formatPlanPriceNgn(value: string | number): string {
-  const n = typeof value === "string" ? Number.parseFloat(value) : value;
-  if (Number.isNaN(n)) return String(value);
-  return formatNgn(n, { decimals: true });
-}
-
-type AddMemberPageProps = {
-  mode?: "create" | "edit";
-  memberId?: string;
-};
-
-export function AddMemberPage({
-  mode = "create",
-  memberId,
-}: Readonly<AddMemberPageProps>) {
+export function AddMemberPage() {
   const navigate = useNavigate();
   const { showError, showSuccess } = useToast();
   const [step, setStep] = useState(0);
-  const [profileOption, setProfileOption] = useState<ProfileOption>(null);
-  const [termsAccepted, setTermsAccepted] = useState(false);
-  const [selectedGoals, setSelectedGoals] = useState<string[]>([]);
-  const [form, setForm] = useState<FormState>(initialFormState);
+  const [isCreatePlanOpen, setIsCreatePlanOpen] = useState(false);
+  const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
 
-  const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
-  const { data: members } = useMembersQuery();
-  const { data: membershipPlans, isLoading: plansLoading } =
-    useMembershipPlansQuery(form.locationId || undefined);
-  const { data: trainers = [], isLoading: trainersLoading } = useTrainersQuery(
-    form.locationId ? { locationId: form.locationId } : {},
+  const form = useForm<AddMemberValues>({
+    resolver: yupResolver(addMemberSchema),
+    defaultValues: {
+      firstName: "",
+      lastName: "",
+      email: "",
+      phoneNumber: "",
+      dateOfBirth: "",
+      gender: "",
+      address: "",
+      locationId: "",
+      trainerId: NO_TRAINER,
+      membershipPlanId: "",
+      startDate: toDateKey(new Date()),
+      promoCode: "",
+      paymentMethod: "online",
+      paymentNotes: "",
+      profileOption: "invite",
+      emergencyContactName: "",
+      emergencyContactRelationship: "",
+      emergencyContactPhone: "",
+      fitnessGoals: [],
+      medicalConditions: "",
+      injuries: "",
+      allergies: "",
+      termsAccepted: false,
+    },
+  });
+  const [
+    locationId,
+    membershipPlanId,
+    startDate,
+    promoInput,
+    profileOption,
+    fitnessGoals,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      "locationId",
+      "membershipPlanId",
+      "startDate",
+      "promoCode",
+      "profileOption",
+      "fitnessGoals",
+    ],
+  });
+
+  const locations = useLocationsQuery();
+  const plans = useMembershipPlansQuery(locationId || undefined);
+  const trainers = useTrainersQuery(
+    { locationId },
+    { enabled: Boolean(locationId) },
   );
   const { mutateAsync: createMember, isPending } = useCreateMemberMutation();
-  const [promoValidation, setPromoValidation] = useState<{ valid: boolean; message: string } | null>(null);
-  const [isValidatingPromo, setIsValidatingPromo] = useState(false);
+  const { mutateAsync: assignTrainer, isPending: isAssigning } =
+    useAssignTrainerToMemberMutation();
 
-  const selectedMember = useMemo(
-    () =>
-      mode === "edit"
-        ? members?.find(
-            (item) => item.id === memberId || item.memberId === memberId,
-          )
-        : undefined,
-    [memberId, members, mode],
-  );
+  const activePlans = (plans.data ?? []).filter((plan) => plan.isActive);
+  const selectedPlan = activePlans.find((plan) => plan.id === membershipPlanId);
+  const endDate = selectedPlan
+    ? planEndDateKey(startDate, selectedPlan.duration)
+    : "";
 
-  const selectedPlan = useMemo(
-    () => membershipPlans?.find((plan) => plan.id === form.membershipPlanId),
-    [membershipPlans, form.membershipPlanId],
-  );
+  const promoCode = promoInput.trim();
+  const debouncedPromoCode = useDebouncedValue(promoCode);
+  const promo = useQuery({
+    queryKey: ["membership-plans", "promo", membershipPlanId, debouncedPromoCode],
+    queryFn: () =>
+      membershipPlansApi.validatePromoCode(membershipPlanId, debouncedPromoCode),
+    enabled: Boolean(membershipPlanId && debouncedPromoCode),
+    staleTime: 30_000,
+  });
+  const isCheckingPromo =
+    Boolean(promoCode && membershipPlanId) &&
+    (promoCode !== debouncedPromoCode || promo.isFetching);
+  const promoResult = promoCode && !isCheckingPromo ? promo.data : undefined;
+  const isPromoBlocking = Boolean(promoCode) && !promoResult?.valid;
 
-  const trainerDisplayName = (t: (typeof trainers)[number]) => {
-    const name = `${t.firstName} ${t.lastName}`.trim();
-    return name || t.email;
+  const amount = selectedPlan
+    ? formatPrice(promoResult?.valid ? (promoResult.finalPrice ?? selectedPlan.price) : selectedPlan.price)
+    : "—";
+
+  const onLocationChange = (value: string) => {
+    form.setValue("locationId", value, { shouldValidate: true });
+    // Plans and trainers belong to a branch, so the old picks no longer apply.
+    form.setValue("membershipPlanId", "");
+    form.setValue("trainerId", NO_TRAINER);
   };
 
-  useEffect(() => {
-    if (!selectedPlan || !form.startDate) {
-      setForm((prev) => ({ ...prev, endDate: "" }));
-      return;
-    }
-    setForm((prev) => ({
-      ...prev,
-      endDate: addDurationToDate(prev.startDate, selectedPlan.duration),
-    }));
-  }, [form.startDate, selectedPlan]);
-
-  useEffect(() => {
-    const promoCode = form.promoCode.trim();
-    const planId = form.membershipPlanId;
-
-    if (!promoCode || !planId) {
-      setPromoValidation(null);
-      return;
-    }
-
-    const timer = setTimeout(async () => {
-      setIsValidatingPromo(true);
-      try {
-        const result = await membershipPlansApi.validatePromoCode(planId, promoCode);
-        setPromoValidation(result);
-      } catch {
-        setPromoValidation({ valid: false, message: "Failed to validate promo code." });
-      } finally {
-        setIsValidatingPromo(false);
-      }
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, [form.promoCode, form.membershipPlanId]);
-
-  useEffect(() => {
-    if (mode !== "edit" || !selectedMember) return;
-    setForm((prev) => ({
-      ...prev,
-      firstName: selectedMember.member?.firstName ?? "",
-      lastName: selectedMember.member?.lastName ?? "",
-      email: selectedMember.member?.email ?? "",
-      phoneNumber: selectedMember.member?.phoneNumber || "",
-      membershipPlanId: selectedMember.membershipPlanId ?? "",
-      startDate: selectedMember.startDate?.slice(0, 10) ?? "",
-      endDate: selectedMember.endDate?.slice(0, 10) ?? "",
-      locationId: selectedMember.location?.id ?? "",
-      promoCode: "SUMMER2024",
-      gender: "prefer-not",
-      address: "No 10, ActiveHive street",
-      trainer: "none",
-      emergencyContactName: "Jane Doe",
-      emergencyContactRelationship: "Sibling",
-      emergencyContactPhone: "+2348000000000",
-      medicalConditions: "None reported",
-      injuries: "None reported",
-      allergies: "None reported",
-    }));
-    setProfileOption("fill");
-    setTermsAccepted(true);
-    setSelectedGoals(["General Fitness"]);
-  }, [mode, selectedMember]);
-
-  const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const handleLocationChange = (locationId: string) => {
-    setForm((prev) => ({
-      ...prev,
-      locationId,
-    }));
-  };
-
-  const toggleGoal = (goal: string) => {
-    setSelectedGoals((prev) =>
-      prev.includes(goal)
-        ? prev.filter((item) => item !== goal)
-        : [...prev, goal],
-    );
-  };
-
-  const validateStep = () => {
-    if (step === 0) {
-      if (!form.firstName.trim()) {
-        showError("Missing field", "First name is required.");
-        return false;
-      }
-      if (!form.lastName.trim()) {
-        showError("Missing field", "Last name is required.");
-        return false;
-      }
-      if (!form.email.trim()) {
-        showError("Missing field", "Email is required.");
-        return false;
-      }
-      const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
-      if (!isEmailValid) {
-        showError("Invalid field", "Enter a valid email address.");
-        return false;
-      }
-    }
-
-    if (step === 1) {
-      if (!form.membershipPlanId) {
-        showError("Missing field", "Membership plan is required.");
-        return false;
-      }
-      if (!form.startDate) {
-        showError("Missing field", "Start date is required.");
-        return false;
-      }
-    }
-
-    if (step === 2 && !form.locationId) {
-      showError("Missing field", "Assigned branch is required.");
-      return false;
-    }
-
-    return true;
-  };
-
-  const submitMember = async () => {
+  const onSubmit = async (values: AddMemberValues) => {
+    if (isPromoBlocking) return;
     try {
-      if (mode === "edit") {
-        showSuccess("Saved", "Member profile update is currently UI-only.");
-        navigate(
-          memberId ? `/dashboard/members/${memberId}` : "/dashboard/members",
-        );
-        return;
-      }
-
-      await createMember({
-        email: form.email.trim(),
-        firstName: form.firstName.trim(),
-        lastName: form.lastName.trim(),
-        membershipPlanId: form.membershipPlanId,
-        ...(form.phoneNumber.trim() && {
-          phoneNumber: form.phoneNumber.trim(),
-        }),
-        ...(form.dateOfBirth.trim() && {
-          dateOfBirth: form.dateOfBirth.trim(),
-        }),
-        ...(form.locationId.trim() && { locationId: form.locationId.trim() }),
-        ...(form.startDate.trim() && { startDate: form.startDate.trim() }),
-        ...(form.promoCode.trim() && { promoCode: form.promoCode.trim() }),
+      const response = await createMember({
+        email: values.email.trim(),
+        firstName: values.firstName.trim(),
+        lastName: values.lastName.trim(),
+        phoneNumber: values.phoneNumber.trim() || undefined,
+        dateOfBirth: values.dateOfBirth || undefined,
+        membershipPlanId: values.membershipPlanId,
+        locationId: values.locationId,
+        startDate: values.startDate,
+        promoCode: values.promoCode.trim() || undefined,
         payment: {
-          paymentMethod: form.paymentMethod,
-          amount: selectedPlan ? (Number(selectedPlan.price) || 0) : 0,
-          ...(form.paymentNotes.trim() && { notes: form.paymentNotes.trim() }),
+          paymentMethod: values.paymentMethod,
+          notes: values.paymentNotes.trim() || undefined,
         },
       });
 
-      showSuccess("Success", "Member created successfully.");
+      let trainerError: string | null = null;
+      if (values.trainerId !== NO_TRAINER) {
+        try {
+          await assignTrainer({
+            trainerId: values.trainerId,
+            memberId: response.member.id,
+            locationId: values.locationId,
+          });
+        } catch (error) {
+          trainerError = getApiErrorMessage(error, "Assign the trainer later.");
+        }
+      }
+
+      if (trainerError) {
+        showError("Member created, but the trainer wasn't assigned", trainerError);
+      } else {
+        showSuccess("Success", "Member created successfully.");
+      }
+
+      const url = response.payment?.authorizationUrl;
+      if (url) {
+        setPaymentUrl(url);
+        return;
+      }
       navigate("/dashboard/members");
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Failed to create member."));
     }
   };
 
-  const handleNext = () => {
-    if (!validateStep()) return;
-    setStep((prev) => Math.min(prev + 1, STEPS.length - 1));
+  const isLastStep = step === STEPS.length - 1;
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isLastStep) {
+      await form.handleSubmit(onSubmit)();
+      return;
+    }
+    if (await form.trigger(STEPS[step].fields)) setStep(step + 1);
   };
 
   return (
     <DashboardLayout>
       <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
         <div className="px-4 lg:px-6">
-          <h1 className="text-3xl font-medium">
-            {mode === "edit" ? "Edit Member" : "Add Member"}
-          </h1>
+          <h1 className="text-3xl font-medium">Add Member</h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            Step {step + 1} of {STEPS.length} - {STEPS[step]}
+            Step {step + 1} of {STEPS.length} - {STEPS[step].title}
           </p>
         </div>
 
@@ -356,501 +276,551 @@ export function AddMemberPage({
           <div className="mb-4 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
             {STEPS.map((item, index) => (
               <div
-                key={item}
+                key={item.title}
+                aria-current={index === step ? "step" : undefined}
                 className={`rounded-md border px-3 py-2 text-center ${
                   index <= step
                     ? "border-primary bg-primary/10 text-foreground"
                     : "border-border text-muted-foreground"
                 }`}
               >
-                {item}
+                {item.title}
               </div>
             ))}
           </div>
 
-          {step === 0 && (
-            <div className="grid gap-4 rounded-md border border-[#F4F4F4] bg-white p-6">
-              <h2 className="text-lg font-semibold">Personal Details</h2>
-              <div className="grid items-start grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="grid gap-2">
-                  <Label>First Name *</Label>
-                  <Input
-                    value={form.firstName}
-                    onChange={(event) =>
-                      setField("firstName", event.target.value)
-                    }
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label>Last Name *</Label>
-                  <Input
-                    value={form.lastName}
-                    onChange={(event) =>
-                      setField("lastName", event.target.value)
-                    }
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label>Email *</Label>
-                  <Input
-                    type="email"
-                    value={form.email}
-                    onChange={(event) => setField("email", event.target.value)}
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label>Phone Number</Label>
-                  <Input
-                    value={form.phoneNumber}
-                    onChange={(event) =>
-                      setField("phoneNumber", event.target.value)
-                    }
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label>Date of Birth</Label>
-                  <Input
-                    type="date"
-                    value={form.dateOfBirth}
-                    onChange={(event) =>
-                      setField("dateOfBirth", event.target.value)
-                    }
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label>Gender</Label>
-                  <Select
-                    value={form.gender || undefined}
-                    onValueChange={(value) => setField("gender", value)}
-                  >
-                    <SelectTrigger className="!h-10 w-full shadow-xs">
-                      <SelectValue placeholder="Select gender" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="male">Male</SelectItem>
-                      <SelectItem value="female">Female</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
-                      <SelectItem value="prefer-not">
-                        Prefer not to say
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="grid gap-2">
-                <Label>Address</Label>
-                <textarea
-                  rows={3}
-                  value={form.address}
-                  onChange={(event) => setField("address", event.target.value)}
-                  className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-[3px]"
-                />
-              </div>
-            </div>
-          )}
-
-          {step === 1 && (
-            <div className="grid gap-4 rounded-md border border-[#F4F4F4] bg-white p-6">
-              <h2 className="text-lg font-semibold">Membership Assignment</h2>
-              <div className="grid items-start grid-cols-1 items-start gap-4 md:grid-cols-2">
-                <div className="grid gap-2">
-                  <Label>Membership Plan *</Label>
-                  <Select
-                    value={form.membershipPlanId || undefined}
-                    onValueChange={(value) =>
-                      setField("membershipPlanId", value)
-                    }
-                    disabled={plansLoading || mode === "edit"}
-                  >
-                    <SelectTrigger className="h-10 w-full shadow-xs">
-                      <SelectValue placeholder="Select a membership plan" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {plansLoading ? (
-                        <div className="text-muted-foreground px-2 py-6 text-center text-sm">
-                          Loading plans…
-                        </div>
-                      ) : membershipPlans && membershipPlans.length > 0 ? (
-                        membershipPlans.map((plan) => (
-                          <SelectItem key={plan.id} value={plan.id}>
-                            {plan.name} - {formatPlanPriceNgn(plan.price)} [
-                            {plan.duration}]
-                          </SelectItem>
-                        ))
-                      ) : (
-                        <div className="max-w-xs p-2">
-                          <p className="text-muted-foreground px-2 py-1.5 text-sm leading-snug">
-                            {form.locationId
-                              ? "No membership plans for this location yet."
-                              : "No membership plans yet. Create one to continue."}
-                          </p>
-                          <Button
-                            type="button"
-                            variant="link"
-                            className="text-primary h-auto w-full justify-start px-2 py-2 text-sm font-medium underline-offset-4 hover:underline"
-                            onPointerDown={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                            }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              const params = new URLSearchParams();
-                              params.set("createPlan", "1");
-                              params.set("returnTo", "/dashboard/members/new");
-                              navigate(
-                                `/dashboard/membership-plans?${params.toString()}`,
-                              );
-                            }}
+          <Form {...form}>
+            <form noValidate onSubmit={(event) => void handleSubmit(event)}>
+              {step === 0 && (
+                <Panel title="Personal Details">
+                  <div className="grid items-start gap-4 md:grid-cols-2">
+                    {BASIC_FIELDS.map(([name, label, type]) => (
+                      <FormField
+                        key={name}
+                        control={form.control}
+                        name={name}
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{label}</FormLabel>
+                            <FormControl>
+                              <Input
+                                type={type}
+                                {...(type === "date" ? { max: toDateKey(new Date()) } : {})}
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    ))}
+                  </div>
+                  <div className="grid items-start gap-4 md:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="gender"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Gender</FormLabel>
+                          <Select
+                            value={field.value || undefined}
+                            onValueChange={field.onChange}
                           >
-                            Create a membership plan
-                          </Button>
-                        </div>
+                            <FormControl>
+                              <SelectTrigger className="h-10 w-full">
+                                <SelectValue placeholder="Select gender" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="male">Male</SelectItem>
+                              <SelectItem value="female">Female</SelectItem>
+                              <SelectItem value="other">Other</SelectItem>
+                              <SelectItem value="prefer-not">
+                                Prefer not to say
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormItem>
                       )}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="grid gap-2">
-                  <Label>Promo Code</Label>
-                  <Input
-                    value={form.promoCode}
-                    onChange={(event) =>
-                      setField("promoCode", event.target.value)
-                    }
-                    placeholder="SUMMER2024"
-                    disabled={mode === "edit"}
+                    />
+                  </div>
+                  <FormField
+                    control={form.control}
+                    name="address"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Address</FormLabel>
+                        <FormControl>
+                          <Textarea rows={3} {...field} />
+                        </FormControl>
+                      </FormItem>
+                    )}
                   />
-                  {isValidatingPromo && (
-                    <p className="text-muted-foreground text-xs">Validating…</p>
-                  )}
-                  {!isValidatingPromo && promoValidation && !promoValidation.valid && (
-                    <p className="text-destructive text-sm">{promoValidation.message}</p>
-                  )}
-                  {!isValidatingPromo && promoValidation?.valid && (
-                    <p className="text-sm text-green-600">{promoValidation.message}</p>
-                  )}
-                </div>
-
-                <div className="grid gap-2">
-                  <Label>Start Date *</Label>
-                  <Input
-                    type="date"
-                    value={form.startDate}
-                    onChange={(event) =>
-                      setField("startDate", event.target.value)
-                    }
-                  />
-                </div>
-
-                <div className="grid gap-2">
-                  <Label>End Date</Label>
-                  <Input type="date" value={form.endDate} disabled />
-                </div>
-
-                <div className="grid gap-2">
-                  <Label>Payment Method *</Label>
-                  <Select
-                    value={form.paymentMethod}
-                    onValueChange={(value) =>
-                      setField("paymentMethod", value as "online" | "offline")
-                    }
-                    disabled={mode === "edit"}
-                  >
-                    <SelectTrigger className="h-10 w-full shadow-xs">
-                      <SelectValue placeholder="Select payment method" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="online">Online</SelectItem>
-                      <SelectItem value="offline">Offline</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="grid gap-2">
-                  <Label>Amount</Label>
-                  <Input
-                    value={
-                      selectedPlan
-                        ? formatPlanPriceNgn(selectedPlan.price)
-                        : "—"
-                    }
-                    disabled
-                    className="bg-muted/50"
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-2">
-                <Label>Payment Notes</Label>
-                <Textarea
-                  rows={3}
-                  placeholder="e.g. Paid via bank transfer, ref: ABC123"
-                  value={form.paymentNotes}
-                  onChange={(e) => setField("paymentNotes", e.target.value)}
-                  disabled={mode === "edit"}
-                />
-              </div>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="grid gap-4 rounded-md border border-[#F4F4F4] bg-white p-6">
-              <h2 className="text-lg font-semibold">Gym Assignment</h2>
-              <div className="grid items-start grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="grid gap-2">
-                  <Label>Assigned Trainer</Label>
-                  <Select
-                    value={form.trainer || undefined}
-                    onValueChange={(value) => setField("trainer", value)}
-                    disabled={trainersLoading}
-                  >
-                    <SelectTrigger className="h-10 w-full shadow-xs">
-                      <SelectValue placeholder="Select trainer" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">No Trainer</SelectItem>
-                      {trainers.map((trainer) => (
-                        <SelectItem key={trainer.id} value={trainer.id}>
-                          {trainerDisplayName(trainer)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="grid gap-2">
-                  <Label>Assigned Branch *</Label>
-                  <Select
-                    value={form.locationId || undefined}
-                    onValueChange={handleLocationChange}
-                    disabled={locationsLoading}
-                  >
-                    <SelectTrigger className="h-10 w-full shadow-xs">
-                      <SelectValue placeholder="Select branch" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {locations?.map((location) => (
-                        <SelectItem key={location.id} value={location.id}>
-                          {location.locationName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="grid gap-4">
-              {mode === "create" && !profileOption && (
-                <div className="grid items-start grid-cols-1 gap-4 md:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => setProfileOption("fill")}
-                    className="rounded-md border border-[#F4F4F4] bg-white p-6 text-left transition hover:border-primary"
-                  >
-                    <h3 className="text-lg font-semibold">Fill Profile Now</h3>
-                    <p className="text-muted-foreground mt-2 text-sm">
-                      Complete emergency contact, health and agreements before
-                      creating.
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProfileOption("invite")}
-                    className="rounded-md border border-[#F4F4F4] bg-white p-6 text-left transition hover:border-primary"
-                  >
-                    <h3 className="text-lg font-semibold">Send Invite Link</h3>
-                    <p className="text-muted-foreground mt-2 text-sm">
-                      Create account now and let member complete profile from
-                      invite.
-                    </p>
-                  </button>
-                </div>
-              )}
-
-              {profileOption === "invite" && (
-                <div className="rounded-md border border-[#F4F4F4] bg-white p-6">
-                  <h3 className="text-lg font-semibold">Send Member Invite</h3>
-                  <p className="text-muted-foreground mt-2 text-sm">
-                    This will create the member and send onboarding invite
-                    email.
+                  <p className="text-muted-foreground text-sm">
+                    Gender and address aren't saved yet.
                   </p>
-                  <div className="mt-4">
-                    <Button onClick={submitMember} loading={isPending}>
-                      <IconMail className="h-4 w-4" />
-                      Send Invite Link
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      className="ml-2"
-                      onClick={() => setProfileOption(null)}
-                    >
-                      Choose another option
-                    </Button>
+                  <p className="text-muted-foreground text-sm">
+                    The member is emailed an invitation to set a password and
+                    finish their profile in the ActiveHive app.
+                  </p>
+                </Panel>
+              )}
+
+              {step === 1 && (
+                <Panel title="Gym Assignment">
+                  {locations.isError && (
+                    <QueryError
+                      title="We couldn't load your branches"
+                      error={locations.error}
+                      onRetry={() => void locations.refetch()}
+                    />
+                  )}
+                  <div className="grid items-start gap-4 md:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="locationId"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Assigned Branch *</FormLabel>
+                          <Select
+                            value={field.value}
+                            onValueChange={onLocationChange}
+                            disabled={locations.isLoading}
+                          >
+                            <FormControl>
+                              <SelectTrigger className="h-10 w-full">
+                                <SelectValue placeholder="Select branch" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {locations.data?.map((location) => (
+                                <SelectItem key={location.id} value={location.id}>
+                                  {location.locationName}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="trainerId"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Assigned Trainer</FormLabel>
+                          <Select
+                            value={field.value}
+                            onValueChange={field.onChange}
+                            disabled={!locationId || trainers.isLoading}
+                          >
+                            <FormControl>
+                              <SelectTrigger className="h-10 w-full">
+                                <SelectValue placeholder="Select trainer" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value={NO_TRAINER}>No Trainer</SelectItem>
+                              {trainers.data?.map((trainer) => (
+                                <SelectItem key={trainer.id} value={trainer.id}>
+                                  {`${trainer.firstName} ${trainer.lastName}`.trim() ||
+                                    trainer.email}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {trainers.isError && (
+                            <p className="text-destructive text-sm">
+                              Trainers couldn't be loaded.
+                            </p>
+                          )}
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
                   </div>
+                </Panel>
+              )}
+
+              {step === 2 && (
+                <Panel title="Membership Assignment">
+                  {plans.isError && (
+                    <QueryError
+                      title="We couldn't load membership plans"
+                      error={plans.error}
+                      onRetry={() => void plans.refetch()}
+                    />
+                  )}
+                  <div className="grid items-start gap-4 md:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="membershipPlanId"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Membership Plan *</FormLabel>
+                          <Select
+                            value={field.value}
+                            onValueChange={field.onChange}
+                            disabled={plans.isLoading || activePlans.length === 0}
+                          >
+                            <FormControl>
+                              <SelectTrigger className="h-10 w-full">
+                                <SelectValue
+                                  placeholder={
+                                    plans.isLoading
+                                      ? "Loading plans…"
+                                      : "Select a membership plan"
+                                  }
+                                />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {activePlans.map((plan) => (
+                                <SelectItem key={plan.id} value={plan.id}>
+                                  {plan.name} - {formatPrice(plan.price)} [
+                                  {formatPlanDuration(plan.duration)}]
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {plans.isSuccess && activePlans.length === 0 && (
+                            <p className="text-muted-foreground text-sm">
+                              No active plans for this branch yet.{" "}
+                              <button
+                                type="button"
+                                className="text-primary font-medium underline-offset-4 hover:underline"
+                                onClick={() => setIsCreatePlanOpen(true)}
+                              >
+                                Create a membership plan
+                              </button>
+                            </p>
+                          )}
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="promoCode"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Promo Code</FormLabel>
+                          <FormControl>
+                            <Input placeholder="Optional" {...field} />
+                          </FormControl>
+                          <div aria-live="polite" className="text-sm">
+                            {isCheckingPromo && (
+                              <p className="text-muted-foreground">Validating…</p>
+                            )}
+                            {promoCode && !membershipPlanId && (
+                              <p className="text-muted-foreground">
+                                Choose a plan to check this code.
+                              </p>
+                            )}
+                            {promoResult && (
+                              <p
+                                className={
+                                  promoResult.valid ? "text-green-600" : "text-destructive"
+                                }
+                              >
+                                {promoResult.message ??
+                                  (promoResult.valid ? "Code applied." : "Invalid code.")}
+                              </p>
+                            )}
+                            {promoCode && !isCheckingPromo && promo.isError && (
+                              <p className="text-destructive">
+                                Couldn't check this code. Remove it or try again.
+                              </p>
+                            )}
+                          </div>
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="startDate"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Start Date *</FormLabel>
+                          <FormControl>
+                            <Input type="date" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <div className="grid gap-2">
+                      <label className="text-sm font-medium" htmlFor="member-end-date">
+                        End Date
+                      </label>
+                      <Input
+                        id="member-end-date"
+                        type="date"
+                        value={endDate}
+                        readOnly
+                        disabled
+                      />
+                    </div>
+
+                    <FormField
+                      control={form.control}
+                      name="paymentMethod"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Payment Method *</FormLabel>
+                          <Select value={field.value} onValueChange={field.onChange}>
+                            <FormControl>
+                              <SelectTrigger className="h-10 w-full">
+                                <SelectValue placeholder="Select payment method" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="online">Online</SelectItem>
+                              <SelectItem value="offline">Offline</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <div className="grid gap-2">
+                      <label className="text-sm font-medium" htmlFor="member-amount">
+                        Amount
+                      </label>
+                      <Input
+                        id="member-amount"
+                        value={amount}
+                        readOnly
+                        disabled
+                        className="bg-muted/50"
+                      />
+                    </div>
+                  </div>
+
+                  <FormField
+                    control={form.control}
+                    name="paymentNotes"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Payment Notes</FormLabel>
+                        <FormControl>
+                          <Textarea
+                            rows={3}
+                            placeholder="e.g. Paid via bank transfer, ref: ABC123"
+                            {...field}
+                          />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+                </Panel>
+              )}
+
+              {step === 3 && (
+                <div className="grid gap-4">
+                  <p
+                    role="note"
+                    className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+                  >
+                    These details aren't saved yet.
+                  </p>
+
+                  <div className="grid items-start gap-4 md:grid-cols-2">
+                    {(
+                      [
+                        [
+                          "fill",
+                          "Fill Profile Now",
+                          "Complete emergency contact, health and agreements before creating.",
+                        ],
+                        [
+                          "invite",
+                          "Send Invite Link",
+                          "Create account now and let member complete profile from invite.",
+                        ],
+                      ] as const
+                    ).map(([value, title, text]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={profileOption === value}
+                        onClick={() => form.setValue("profileOption", value)}
+                        className={`bg-card rounded-md border p-6 text-left transition hover:border-primary ${
+                          profileOption === value ? "border-primary" : ""
+                        }`}
+                      >
+                        <h3 className="text-lg font-semibold">{title}</h3>
+                        <p className="text-muted-foreground mt-2 text-sm">{text}</p>
+                      </button>
+                    ))}
+                  </div>
+
+                  {profileOption === "fill" && (
+                    <>
+                      <Panel title="Emergency Contact">
+                        <div className="grid items-start gap-4 md:grid-cols-3">
+                          {(
+                            [
+                              ["emergencyContactName", "Contact Name *", "text"],
+                              ["emergencyContactRelationship", "Relationship *", "text"],
+                              ["emergencyContactPhone", "Phone *", "tel"],
+                            ] as const
+                          ).map(([name, label, type]) => (
+                            <FormField
+                              key={name}
+                              control={form.control}
+                              name={name}
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>{label}</FormLabel>
+                                  <FormControl>
+                                    <Input type={type} {...field} />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
+                          ))}
+                        </div>
+                      </Panel>
+
+                      <Panel title="Health & Fitness">
+                        <div className="grid gap-2">
+                          <span className="text-sm font-medium">Fitness Goals</span>
+                          <div className="flex flex-wrap gap-2">
+                            {FITNESS_GOALS.map((goal) => {
+                              const selected = fitnessGoals.includes(goal);
+                              return (
+                                <button
+                                  key={goal}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={() =>
+                                    form.setValue(
+                                      "fitnessGoals",
+                                      selected
+                                        ? fitnessGoals.filter((item) => item !== goal)
+                                        : [...fitnessGoals, goal],
+                                    )
+                                  }
+                                  className={`rounded-md border px-3 py-1.5 text-sm ${
+                                    selected
+                                      ? "border-primary bg-primary/10"
+                                      : "border-border"
+                                  }`}
+                                >
+                                  {goal}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        {(
+                          [
+                            ["medicalConditions", "Medical Conditions"],
+                            ["injuries", "Injuries"],
+                            ["allergies", "Allergies"],
+                          ] as const
+                        ).map(([name, label]) => (
+                          <FormField
+                            key={name}
+                            control={form.control}
+                            name={name}
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>{label}</FormLabel>
+                                <FormControl>
+                                  <Textarea rows={2} {...field} />
+                                </FormControl>
+                              </FormItem>
+                            )}
+                          />
+                        ))}
+                      </Panel>
+
+                      <Panel title="Agreements">
+                        <FormField
+                          control={form.control}
+                          name="termsAccepted"
+                          render={({ field }) => (
+                            <FormItem>
+                              <div className="flex items-start gap-2">
+                                <FormControl>
+                                  <Checkbox
+                                    checked={field.value}
+                                    onCheckedChange={(value) =>
+                                      field.onChange(value === true)
+                                    }
+                                  />
+                                </FormControl>
+                                <FormLabel className="text-sm leading-5">
+                                  I confirm the member has accepted the gym terms
+                                  and privacy policy.
+                                </FormLabel>
+                              </div>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </Panel>
+                    </>
+                  )}
                 </div>
               )}
 
-              {profileOption === "fill" && (
-                <>
-                  <div className="grid gap-4 rounded-md border border-[#F4F4F4] bg-white p-6">
-                    <h2 className="text-lg font-semibold">Emergency Contact</h2>
-                    <div className="grid items-start grid-cols-1 gap-4 md:grid-cols-3">
-                      <div className="grid gap-2">
-                        <Label>Contact Name *</Label>
-                        <Input
-                          value={form.emergencyContactName}
-                          onChange={(event) =>
-                            setField("emergencyContactName", event.target.value)
-                          }
-                        />
-                      </div>
-                      <div className="grid gap-2">
-                        <Label>Relationship *</Label>
-                        <Input
-                          value={form.emergencyContactRelationship}
-                          onChange={(event) =>
-                            setField(
-                              "emergencyContactRelationship",
-                              event.target.value,
-                            )
-                          }
-                        />
-                      </div>
-                      <div className="grid gap-2">
-                        <Label>Phone *</Label>
-                        <Input
-                          value={form.emergencyContactPhone}
-                          onChange={(event) =>
-                            setField(
-                              "emergencyContactPhone",
-                              event.target.value,
-                            )
-                          }
-                        />
-                      </div>
-                    </div>
-                  </div>
+              <div className="mt-6 flex items-center justify-between gap-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    step === 0 ? navigate("/dashboard/members") : setStep(step - 1)
+                  }
+                >
+                  <IconChevronLeft className="h-4 w-4" />
+                  {step === 0 ? "Cancel" : "Back"}
+                </Button>
 
-                  <div className="grid gap-4 rounded-md border border-[#F4F4F4] bg-white p-6">
-                    <h2 className="text-lg font-semibold">Health & Fitness</h2>
-                    <div className="grid gap-2">
-                      <Label>Fitness Goals</Label>
-                      <div className="flex flex-wrap gap-2">
-                        {FITNESS_GOALS.map((goal) => (
-                          <button
-                            key={goal}
-                            type="button"
-                            onClick={() => toggleGoal(goal)}
-                            className={`rounded-md border px-3 py-1.5 text-sm ${
-                              selectedGoals.includes(goal)
-                                ? "border-primary bg-primary/10"
-                                : "border-border"
-                            }`}
-                          >
-                            {goal}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="grid gap-2">
-                      <Label>Medical Conditions</Label>
-                      <textarea
-                        rows={2}
-                        value={form.medicalConditions}
-                        onChange={(event) =>
-                          setField("medicalConditions", event.target.value)
-                        }
-                        className="border-input w-full rounded-md border px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label>Injuries</Label>
-                      <textarea
-                        rows={2}
-                        value={form.injuries}
-                        onChange={(event) =>
-                          setField("injuries", event.target.value)
-                        }
-                        className="border-input w-full rounded-md border px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label>Allergies</Label>
-                      <textarea
-                        rows={2}
-                        value={form.allergies}
-                        onChange={(event) =>
-                          setField("allergies", event.target.value)
-                        }
-                        className="border-input w-full rounded-md border px-3 py-2 text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid gap-3 rounded-md border border-[#F4F4F4] bg-white p-6">
-                    <h2 className="text-lg font-semibold">Agreements</h2>
-                    <div className="flex items-start gap-2">
-                      <Checkbox
-                        id="member-terms"
-                        checked={termsAccepted}
-                        onCheckedChange={(value) =>
-                          setTermsAccepted(Boolean(value))
-                        }
-                      />
-                      <Label
-                        htmlFor="member-terms"
-                        className="text-sm leading-5"
-                      >
-                        I confirm the member has accepted the gym terms and
-                        privacy policy.
-                      </Label>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          <div className="mt-6 flex items-center gap-4 justify-between">
-            <Button
-              variant="outline"
-              onClick={() => {
-                if (step === 0) {
-                  navigate("/dashboard/members");
-                  return;
-                }
-                setStep((prev) => prev - 1);
-              }}
-            >
-              <IconChevronLeft className="h-4 w-4" />
-              {step === 0 ? "Cancel" : "Back"}
-            </Button>
-
-            {step < STEPS.length - 1 ? (
-              <Button onClick={handleNext}>
-                Next
-                <IconChevronRight className="h-4 w-4" />
-              </Button>
-            ) : profileOption === "fill" ? (
-              <Button
-                onClick={submitMember}
-                disabled={!termsAccepted || isPending}
-              >
-                <IconUserPlus className="h-4 w-4" />
-                {isPending
-                  ? "Saving..."
-                  : mode === "edit"
-                    ? "Save Changes"
-                    : "Create Member"}
-              </Button>
-            ) : null}
-          </div>
+                {isLastStep ? (
+                  <Button
+                    key="submit"
+                    type="submit"
+                    loading={isPending || isAssigning}
+                    disabled={isPromoBlocking || Boolean(paymentUrl)}
+                  >
+                    <IconUserPlus className="h-4 w-4" />
+                    Create Member
+                  </Button>
+                ) : (
+                  <Button key="next" type="submit">
+                    Next
+                    <IconChevronRight className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            </form>
+          </Form>
         </div>
       </div>
+
+      <CreateMembershipPlanModal
+        open={isCreatePlanOpen}
+        onOpenChange={setIsCreatePlanOpen}
+        defaultLocationId={locationId}
+        onCreated={(plan) => {
+          if (plan.locationId === form.getValues("locationId")) {
+            form.setValue("membershipPlanId", plan.id);
+          }
+        }}
+      />
+      <PaymentLinkDialog
+        url={paymentUrl}
+        onClose={() => navigate("/dashboard/members")}
+      />
     </DashboardLayout>
   );
 }

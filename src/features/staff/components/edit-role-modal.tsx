@@ -23,8 +23,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
 import { useUpdateRoleMutation } from "../services";
-import { PERMISSION_FEATURE_GROUPS } from "../constants/permission-groups";
-import { PermissionsSelect } from "./permissions-select";
+import { RolePermissionsField } from "./role-permissions-field";
 import type { Role } from "../types";
 
 const editRoleSchema = yup.object({
@@ -148,8 +147,7 @@ export function EditRoleModal({
                     pick specific permissions.
                   </p>
                   <FormControl>
-                    <PermissionsSelect
-                      groups={PERMISSION_FEATURE_GROUPS}
+                    <RolePermissionsField
                       value={form.watch("permissionCodes")}
                       onChange={(next) =>
                         form.setValue("permissionCodes", next, {

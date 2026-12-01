@@ -183,6 +183,8 @@ export type GymMemberDetail = {
   status: string;
   /** User account status from the member root (e.g. pending). */
   memberAccountStatus?: string;
+  /** Every membership at this gym, latest end date first. */
+  memberships?: GymMemberMembershipApi[];
   price?: number;
   startDate: string;
   endDate: string;
@@ -259,6 +261,12 @@ export type GymMemberDetailApiResponse = {
 export type CreateMemberResponse = {
   member: Member;
   membership: Membership;
+  /** Present for online payments. */
+  payment?: {
+    reference: string;
+    authorizationUrl: string;
+    status: string;
+  };
 };
 
 export type CreateMemberPayload = {
@@ -273,7 +281,6 @@ export type CreateMemberPayload = {
   promoCode?: string;
   payment: {
     paymentMethod: "online" | "offline";
-    amount: number;
     notes?: string;
   };
 };

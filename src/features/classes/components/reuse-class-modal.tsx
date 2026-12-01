@@ -62,11 +62,19 @@ export function ReuseClassModal({
 
   const onSubmit = async (data: ReuseClassFormValues) => {
     try {
-      await reuseClass({
+      const created = await reuseClass({
         id: classItem.id,
         payload: { locationIds: data.locationIds },
       });
-      showSuccess("Success", "Class reused successfully!");
+      const skipped = data.locationIds.length - created.length;
+      const skippedNote = skipped
+        ? ` ${skipped} skipped: a class with this name is already there.`
+        : "";
+      if (created.length === 0) {
+        showError("Nothing was created", skippedNote.trim());
+      } else {
+        showSuccess("Class reused", `${created.length} copy(ies) created.${skippedNote}`);
+      }
       form.reset({ locationIds: [] });
       onSuccess();
     } catch (error) {
@@ -77,10 +85,12 @@ export function ReuseClassModal({
     }
   };
 
-  const locationOptions = locations.map((loc) => ({
-    value: loc.id,
-    label: loc.locationName,
-  }));
+  const locationOptions = locations
+    .filter((loc) => loc.id !== classItem.locationId)
+    .map((loc) => ({
+      value: loc.id,
+      label: loc.locationName,
+    }));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

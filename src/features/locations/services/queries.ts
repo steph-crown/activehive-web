@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAuthStore } from "@/store/auth.store";
 import { gymProfileApi, locationsApi } from "./api";
 import type {
   GymLocation,
@@ -45,12 +46,15 @@ export const locationsQueryKeys = {
     [...locationsQueryKeys.all, "operating-hours", locationId] as const,
 };
 
-export const useLocationsQuery = (options?: { enabled?: boolean }) =>
-  useQuery<GymLocation[]>({
+/** The API only lets gym owners list locations, so staff never request them. */
+export const useLocationsQuery = (options?: { enabled?: boolean }) => {
+  const isOwner = useAuthStore((state) => state.user?.role === "gym_owner");
+  return useQuery<GymLocation[]>({
     queryKey: locationsQueryKeys.list(),
     queryFn: () => locationsApi.getLocations(),
-    enabled: options?.enabled ?? true,
+    enabled: isOwner && (options?.enabled ?? true),
   });
+};
 
 export const useLocationQuery = (id: string) =>
   useQuery<LocationDetailsResponse>({

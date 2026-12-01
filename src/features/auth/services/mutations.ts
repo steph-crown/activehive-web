@@ -4,19 +4,14 @@ import type {
   AuthCredentials,
   AuthResponse,
   ForgotPasswordPayload,
-  RegisterResponse,
+  InvitedAccountType,
   ResetPasswordPayload,
-  SignupPayload,
+  SetupPasswordPayload,
 } from "../types";
 
 export const useLoginMutation = () =>
   useMutation<AuthResponse, Error, AuthCredentials>({
     mutationFn: async (payload) => authApi.login(payload),
-  });
-
-export const useSignupMutation = () =>
-  useMutation<RegisterResponse, Error, SignupPayload>({
-    mutationFn: async (payload) => authApi.signup(payload),
   });
 
 export const useForgotPasswordMutation = () =>
@@ -27,4 +22,9 @@ export const useForgotPasswordMutation = () =>
 export const useResetPasswordMutation = () =>
   useMutation<unknown, Error, ResetPasswordPayload>({
     mutationFn: async (payload) => authApi.resetPassword(payload),
+  });
+
+export const useSetupPasswordMutation = (accountType: InvitedAccountType) =>
+  useMutation<{ message: string }, Error, SetupPasswordPayload>({
+    mutationFn: (payload) => authApi.setupPassword(accountType, payload),
   });

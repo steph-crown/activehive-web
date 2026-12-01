@@ -58,7 +58,7 @@ export function MembersChart({ filters }: Readonly<MembersChartProps>) {
         <div className="flex flex-col">
           <div className="border-b border-[#F4F4F4] px-6 py-3">
             <h3 className="text-lg font-semibold text-[#3c3c3c]">
-              Member growth
+              New members per month
             </h3>
           </div>
           <div className="text-muted-foreground p-6 text-sm">
@@ -74,7 +74,7 @@ export function MembersChart({ filters }: Readonly<MembersChartProps>) {
       <div className="flex flex-col">
         <div className="flex flex-col gap-0.5 border-b border-[#F4F4F4] px-6 py-3">
           <h3 className="text-lg font-semibold text-[#3c3c3c]">
-            {data?.title ?? "Member growth"}
+            New members per month
           </h3>
           {(data?.subtitle || data?.period) && (
             <p className="text-muted-foreground text-xs">

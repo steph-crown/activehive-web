@@ -53,7 +53,11 @@ export function BankAccountFields({
 
     setResolveError("");
 
-    if (accountNumber.length < 10 || !bankCode) return;
+    setIsResolving(false);
+    if (accountNumber.length !== 10 || !bankCode) return;
+
+    // A late response for an older account/bank must not overwrite newer input.
+    let cancelled = false;
 
     const capturedAccountNumber = accountNumber;
     const capturedBankCode = bankCode;
@@ -66,6 +70,7 @@ export function BankAccountFields({
           capturedAccountNumber,
           capturedBankCode,
         );
+        if (cancelled) return;
         onChangeRef.current({
           accountNumber: capturedAccountNumber,
           bankCode: capturedBankCode,
@@ -73,13 +78,17 @@ export function BankAccountFields({
           accountName: result.account_name,
         });
       } catch (err) {
+        if (cancelled) return;
         setResolveError(getApiErrorMessage(err, "Could not resolve account."));
       } finally {
-        setIsResolving(false);
+        if (!cancelled) setIsResolving(false);
       }
     }, 500);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value.accountNumber, value.bankCode]);
 
@@ -155,11 +164,13 @@ export function BankAccountFields({
             onChange={(e) =>
               onChange({
                 ...value,
-                accountNumber: e.target.value,
+                accountNumber: e.target.value.replace(/\D/g, "").slice(0, 10),
                 accountName: "",
               })
             }
             placeholder="1234567890"
+            inputMode="numeric"
+            maxLength={10}
             disabled={disabled}
           />
           {resolveError && (

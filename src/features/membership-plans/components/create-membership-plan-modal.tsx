@@ -1,9 +1,10 @@
-import { getApiErrorMessage } from "@/lib/get-api-error-message";
-import { useForm } from "react-hook-form";
+import { useEffect } from "react";
+import { useForm, type Resolver } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Form,
   FormControl,
@@ -29,118 +30,108 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
-import { useCreateMembershipPlanMutation } from "../services";
 import { useLocationsQuery } from "@/features/locations/services";
-import type { CreateMembershipPlanPayload } from "../types";
+import { getApiErrorMessage } from "@/lib/get-api-error-message";
+import { splitFeatures } from "../lib/plan-features";
+import { optionalCount, requiredNumber } from "../lib/plan-schema";
+import {
+  PLAN_DURATIONS,
+  PLAN_DURATION_LABELS,
+} from "../constants/durations";
+import { useCreateMembershipPlanMutation } from "../services";
+import type { MembershipPlan } from "../types";
+import { NumberField } from "./number-field";
 
-const createMembershipPlanSchema = yup.object({
+// The server doesn't support weekly plans yet; it rejects them with an error.
+const MODAL_DURATIONS = ["weekly", ...PLAN_DURATIONS] as const;
+type ModalDuration = (typeof MODAL_DURATIONS)[number];
+const durationLabel = (duration: ModalDuration) =>
+  duration === "weekly" ? "Weekly" : PLAN_DURATION_LABELS[duration];
+
+const schema = yup.object({
   locationId: yup.string().required("Location is required"),
-  name: yup.string().required("Plan name is required"),
-  description: yup.string().required("Description is required"),
-  price: yup
-    .number()
-    .typeError("Price must be a number")
-    .positive("Price must be positive")
-    .required("Price is required"),
+  name: yup.string().trim().required("Plan name is required"),
+  description: yup.string().trim().required("Description is required"),
+  price: requiredNumber("Price").positive("Price must be positive"),
   duration: yup
-    .string()
-    .oneOf(["monthly", "weekly", "yearly"], "Invalid duration")
+    .mixed<ModalDuration>()
+    .oneOf([...MODAL_DURATIONS], "Invalid duration")
     .required("Duration is required"),
-  features: yup
-    .array()
-    .of(yup.string().required())
-    .min(1, "At least one feature is required")
-    .required(),
-  isActive: yup.boolean().default(true),
-  gracePeriodDays: yup
-    .number()
-    .typeError("Grace period must be a number")
-    .min(0, "Grace period cannot be negative")
-    .required("Grace period is required"),
-  hasTrialPeriod: yup.boolean().default(false),
-  trialPeriodDays: yup
-    .number()
-    .typeError("Trial period must be a number")
-    .min(0, "Trial period cannot be negative")
-    .nullable()
-    .when("hasTrialPeriod", {
-      is: true,
-      then: (schema) =>
-        schema.required(
-          "Trial period days is required when trial period is enabled",
-        ),
-    }),
-  classesPerWeek: yup
-    .number()
-    .typeError("Classes per week must be a number")
-    .min(0, "Classes per week cannot be negative")
-    .nullable(),
+  featuresText: yup
+    .string()
+    .defined()
+    .test(
+      "has-feature",
+      "At least one benefit is required",
+      (value) => splitFeatures(value).length > 0,
+    ),
+  isActive: yup.boolean().required(),
+  gracePeriodDays: requiredNumber("Grace period")
+    .integer("Use whole days")
+    .min(0, "Grace period cannot be negative"),
+  hasTrialPeriod: yup.boolean().required(),
+  trialPeriodDays: optionalCount("Trial period").when("hasTrialPeriod", {
+    is: true,
+    then: (s) => s.required("Enter the number of trial days"),
+  }),
+  classesPerWeek: optionalCount("Classes per week"),
 });
 
-type CreateMembershipPlanFormValues = yup.InferType<
-  typeof createMembershipPlanSchema
->;
+type Values = yup.InferType<typeof schema>;
+
+const defaultValues = (locationId: string): Values => ({
+  locationId,
+  name: "",
+  description: "",
+  price: undefined as unknown as number,
+  duration: "monthly",
+  featuresText: "",
+  isActive: true,
+  gracePeriodDays: 3,
+  hasTrialPeriod: false,
+  trialPeriodDays: null,
+  classesPerWeek: null,
+});
 
 interface CreateMembershipPlanModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  defaultLocationId?: string;
+  onCreated?: (plan: MembershipPlan) => void;
 }
 
 export function CreateMembershipPlanModal({
   open,
   onOpenChange,
+  defaultLocationId = "",
+  onCreated,
 }: CreateMembershipPlanModalProps) {
   const { showSuccess, showError } = useToast();
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
   const { mutateAsync: createPlan, isPending } =
     useCreateMembershipPlanMutation();
 
-  const form = useForm<CreateMembershipPlanFormValues>({
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    resolver: yupResolver(createMembershipPlanSchema) as any,
-    defaultValues: {
-      locationId: "",
-      name: "",
-      description: "",
-      price: undefined as unknown as number,
-      duration: "monthly",
-      features: [""],
-      isActive: true,
-      gracePeriodDays: 3,
-      hasTrialPeriod: false,
-      trialPeriodDays: null,
-      classesPerWeek: null,
-    },
+  const form = useForm<Values>({
+    resolver: yupResolver(schema) as unknown as Resolver<Values>,
+    defaultValues: defaultValues(defaultLocationId),
   });
+
+  useEffect(() => {
+    if (open) form.reset(defaultValues(defaultLocationId));
+  }, [open, defaultLocationId, form]);
 
   const hasTrialPeriod = form.watch("hasTrialPeriod");
 
-  const onSubmit = async (data: CreateMembershipPlanFormValues) => {
+  const onSubmit = async ({ featuresText, ...data }: Values) => {
     try {
-      const payload: CreateMembershipPlanPayload = {
-        locationId: data.locationId,
-        name: data.name,
-        description: data.description,
-        price: data.price,
-        duration: data.duration,
-        features: data.features
-          .filter((f) => f.trim() !== "")
-          .flatMap((f) =>
-            f
-              .split(",")
-              .map((item) => item.trim())
-              .filter(Boolean),
-          ),
-        isActive: data.isActive,
-        gracePeriodDays: data.gracePeriodDays,
-        hasTrialPeriod: data.hasTrialPeriod,
-        trialPeriodDays: data.hasTrialPeriod ? data.trialPeriodDays : null,
-        classesPerWeek: data.classesPerWeek || null,
-      };
-
-      await createPlan(payload);
+      const plan = await createPlan({
+        ...data,
+        features: splitFeatures(featuresText),
+        trialPeriodDays: data.hasTrialPeriod ? data.trialPeriodDays : undefined,
+        classesPerWeek: data.classesPerWeek ?? undefined,
+      });
       showSuccess("Success", "Membership plan created successfully");
-      form.reset();
+      onCreated?.(plan);
       onOpenChange(false);
     } catch (error) {
       showError(
@@ -222,37 +213,12 @@ export function CreateMembershipPlanModal({
             />
 
             <div className="grid items-start grid-cols-2 gap-4">
-              <FormField
+              <NumberField
                 control={form.control}
                 name="price"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Price *</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        onFocus={(e) => e.target.select()}
-                        step="0.01"
-                        placeholder="49.99"
-                        {...field}
-                        value={field.value ?? ""}
-                        onChange={(e) => {
-                          if (e.target.value === "") {
-                            field.onChange(undefined as unknown as number);
-                            return;
-                          }
-                          const parsed = parseFloat(e.target.value);
-                          field.onChange(
-                            Number.isNaN(parsed)
-                              ? (undefined as unknown as number)
-                              : parsed,
-                          );
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                label="Price (₦) *"
+                step="0.01"
+                placeholder="15000"
               />
 
               <FormField
@@ -268,11 +234,18 @@ export function CreateMembershipPlanModal({
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        <SelectItem value="weekly">Weekly</SelectItem>
-                        <SelectItem value="monthly">Monthly</SelectItem>
-                        <SelectItem value="yearly">Yearly</SelectItem>
+                        {MODAL_DURATIONS.map((duration) => (
+                          <SelectItem key={duration} value={duration}>
+                            {durationLabel(duration)}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
+                    {field.value === "weekly" && (
+                      <p className="text-muted-foreground text-sm">
+                        Weekly plans aren't supported by the server yet.
+                      </p>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -281,18 +254,12 @@ export function CreateMembershipPlanModal({
 
             <FormField
               control={form.control}
-              name="features.0"
+              name="featuresText"
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Benefits (comma-separated) *</FormLabel>
                   <FormControl>
-                    <textarea
-                      rows={3}
-                      className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-[3px]"
-                      placeholder="Gym Access, Pool, Sauna"
-                      value={field.value || ""}
-                      onChange={(e) => field.onChange(e.target.value)}
-                    />
+                    <Textarea rows={3} placeholder="Gym Access, Pool, Sauna" {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -300,61 +267,17 @@ export function CreateMembershipPlanModal({
             />
 
             <div className="grid items-start grid-cols-2 gap-4">
-              <FormField
+              <NumberField
                 control={form.control}
                 name="gracePeriodDays"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Grace Period (Days) *</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        onFocus={(e) => e.target.select()}
-                        placeholder="3"
-                        {...field}
-                        value={field.value ?? ""}
-                        onChange={(e) => {
-                          if (e.target.value === "") {
-                            field.onChange(undefined as unknown as number);
-                            return;
-                          }
-                          const parsed = parseInt(e.target.value, 10);
-                          field.onChange(
-                            Number.isNaN(parsed)
-                              ? (undefined as unknown as number)
-                              : parsed,
-                          );
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                label="Grace Period (Days) *"
+                placeholder="3"
               />
-
-              <FormField
+              <NumberField
                 control={form.control}
                 name="classesPerWeek"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Classes Per Week (Optional)</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        onFocus={(e) => e.target.select()}
-                        placeholder="Unlimited"
-                        {...field}
-                        value={field.value ?? ""}
-                        onChange={(e) =>
-                          field.onChange(
-                            e.target.value ? parseInt(e.target.value) : null,
-                          )
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                label="Classes Per Week (Optional)"
+                placeholder="Unlimited"
               />
             </div>
 
@@ -365,39 +288,18 @@ export function CreateMembershipPlanModal({
                 <FormItem className="flex items-center justify-between rounded-md border p-3">
                   <FormLabel>Free trial</FormLabel>
                   <FormControl>
-                    <Switch
-                      checked={field.value}
-                      onCheckedChange={field.onChange}
-                    />
+                    <Switch checked={field.value} onCheckedChange={field.onChange} />
                   </FormControl>
                 </FormItem>
               )}
             />
 
             {hasTrialPeriod && (
-              <FormField
+              <NumberField
                 control={form.control}
                 name="trialPeriodDays"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Trial Period (Days)</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        onFocus={(e) => e.target.select()}
-                        placeholder="7"
-                        {...field}
-                        value={field.value ?? ""}
-                        onChange={(e) =>
-                          field.onChange(
-                            e.target.value ? parseInt(e.target.value) : null,
-                          )
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                label="Trial Period (Days)"
+                placeholder="7"
               />
             )}
 
@@ -408,10 +310,7 @@ export function CreateMembershipPlanModal({
                 <FormItem className="flex items-center justify-between rounded-md border p-3">
                   <FormLabel>Active</FormLabel>
                   <FormControl>
-                    <Switch
-                      checked={field.value}
-                      onCheckedChange={field.onChange}
-                    />
+                    <Switch checked={field.value} onCheckedChange={field.onChange} />
                   </FormControl>
                 </FormItem>
               )}

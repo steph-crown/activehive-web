@@ -37,6 +37,7 @@ import { useForm } from "react-hook-form";
 import * as yup from "yup";
 import { useCreateStaffMutation, useAvailableRolesQuery } from "../services";
 import * as React from "react";
+import { toDateKey } from "@/lib/display-datetime";
 import { CreateRoleModal } from "./create-role-modal";
 
 const createStaffSchema = yup.object({
@@ -52,14 +53,20 @@ const createStaffSchema = yup.object({
     .min(1, "At least one location is required")
     .required(),
   hireDate: yup.string().required("Hire date is required"),
-  permissionCodes: yup
-    .array()
-    .of(yup.string().required())
-    .default([])
-    .required(),
 });
 
 type CreateStaffFormValues = yup.InferType<typeof createStaffSchema>;
+
+const emptyStaffForm = (): CreateStaffFormValues => ({
+  firstName: "",
+  lastName: "",
+  email: "",
+  phone: "",
+  roleId: "",
+  department: "",
+  locationIds: [],
+  hireDate: toDateKey(new Date()),
+});
 
 interface CreateStaffModalProps {
   open: boolean;
@@ -80,51 +87,28 @@ export function CreateStaffModal({
   const {
     data: roles,
     isLoading: rolesLoading,
+    isError: rolesFailed,
     refetch: refetchRoles,
   } = useAvailableRolesQuery();
   const { mutateAsync: createStaff, isPending } = useCreateStaffMutation();
 
   const form = useForm<CreateStaffFormValues>({
     resolver: yupResolver(createStaffSchema),
-    defaultValues: {
-      firstName: "",
-      lastName: "",
-      email: "",
-      phone: "",
-      roleId: "",
-      department: "",
-      locationIds: [],
-      hireDate: new Date().toISOString().split("T")[0],
-      permissionCodes: [],
-    },
+    defaultValues: emptyStaffForm(),
   });
 
-  const selectedLocationIds = form.watch("locationIds");
-  const selectedRoleId = form.watch("roleId");
-
   React.useEffect(() => {
-    if (!selectedRoleId || !roles?.length) return;
-    const role = roles.find((r) => r.id === selectedRoleId);
-    const codes =
-      role?.permissions?.map((p) => p.code).filter((c) => c && c.trim()) ?? [];
-    form.setValue("permissionCodes", codes);
-  }, [selectedRoleId, roles, form]);
+    if (open) form.reset(emptyStaffForm());
+  }, [open, form]);
+
+  const selectedLocationIds = form.watch("locationIds");
 
   const onSubmit = async (data: CreateStaffFormValues) => {
     try {
-      await createStaff({ ...data, status: "active" });
+      // The role grants its own permissions. Copying them onto the staff record
+      // would keep them after the role changes.
+      await createStaff({ ...data, status: "active", permissionCodes: [] });
       showSuccess("Success", "Staff member created successfully!");
-      form.reset({
-        firstName: "",
-        lastName: "",
-        email: "",
-        phone: "",
-        roleId: "",
-        department: "",
-        locationIds: [],
-        hireDate: new Date().toISOString().split("T")[0],
-        permissionCodes: [],
-      });
       onSuccess();
     } catch (error) {
       showError("Error", getApiErrorMessage(error, "Failed to create staff member."));
@@ -136,7 +120,7 @@ export function CreateStaffModal({
     const newIds = currentIds.includes(locationId)
       ? currentIds.filter((id) => id !== locationId)
       : [...currentIds, locationId];
-    form.setValue("locationIds", newIds);
+    form.setValue("locationIds", newIds, { shouldValidate: true });
   };
 
   return (
@@ -210,7 +194,7 @@ export function CreateStaffModal({
                   <FormItem>
                     <FormLabel>Phone *</FormLabel>
                     <FormControl>
-                      <Input placeholder="+1 (555) 123-4567" {...field} />
+                      <Input type="tel" placeholder="+234 801 234 5678" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -240,29 +224,35 @@ export function CreateStaffModal({
                           <SelectItem value="loading" disabled>
                             Loading roles...
                           </SelectItem>
-                        ) : roles && roles.length > 0 ? (
-                          roles.map((role) => (
+                        ) : (
+                          roles?.map((role) => (
                             <SelectItem key={role.id} value={role.id}>
                               {role.name}
                             </SelectItem>
                           ))
-                        ) : (
-                          <div className="py-2 px-2">
-                            <div className="px-2 py-1 text-sm text-muted-foreground">
-                              No roles available
-                            </div>
-                            <Button
-                              type="button"
-                              variant="link"
-                              className="h-auto p-0 text-left mt-1"
-                              onClick={() => setIsCreateRoleModalOpen(true)}
-                            >
-                              Create Role
-                            </Button>
-                          </div>
                         )}
                       </SelectContent>
                     </Select>
+                    {rolesFailed ? (
+                      <p className="text-destructive text-sm">
+                        Roles couldn't be loaded.{" "}
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => void refetchRoles()}
+                        >
+                          Try again
+                        </button>
+                      </p>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto justify-start p-0"
+                      onClick={() => setIsCreateRoleModalOpen(true)}
+                    >
+                      Create a new role
+                    </Button>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -370,8 +360,9 @@ export function CreateStaffModal({
       <CreateRoleModal
         open={isCreateRoleModalOpen}
         onOpenChange={setIsCreateRoleModalOpen}
-        onSuccess={() => {
-          void refetchRoles();
+        onSuccess={async (role) => {
+          await refetchRoles();
+          form.setValue("roleId", role.id, { shouldValidate: true });
         }}
       />
     </>

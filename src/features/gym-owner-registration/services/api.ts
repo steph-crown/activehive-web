@@ -1,11 +1,11 @@
 import { apiClient } from "@/lib/api-client";
 import type {
-  ApplicationStatusResponse,
   BrandingPayload,
   CompleteRegistrationPayload,
   DocumentsPayload,
   GenericMessageResponse,
   LocationsPayload,
+  MySessionResponse,
   ResendVerificationPayload,
   SessionStatusResponse,
   StepOnePayload,
@@ -92,8 +92,12 @@ export const gymOwnerRegistrationApi = {
   stepSix: (payload: CompleteRegistrationPayload) =>
     apiClient.post<GenericMessageResponse>(`${basePath}/step-6`, payload),
 
-  getApplicationStatus: (sessionId: string) =>
-    apiClient.get<ApplicationStatusResponse>(
-      `${basePath}/application/${sessionId}/status`
-    ),
+  getMySession: () =>
+    apiClient.get<MySessionResponse>(`${basePath}/my-session`),
+
+  getMySessionStatus: () =>
+    apiClient.get<SessionStatusResponse>(`${basePath}/my-session/status`),
+
+  resubmit: (sessionId: string) =>
+    apiClient.post<GenericMessageResponse>(`${basePath}/resubmit/${sessionId}`),
 };

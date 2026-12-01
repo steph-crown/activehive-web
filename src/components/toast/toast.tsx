@@ -80,6 +80,7 @@ export function Toast({ toast }: ToastProps) {
 
   return (
     <div
+      role={toast.type === "error" ? "alert" : "status"}
       className={`
         flex items-start gap-3 rounded-lg border p-4 shadow-sm transition-all duration-300 ease-in-out
         ${styles.container}
@@ -107,6 +108,8 @@ export function Toast({ toast }: ToastProps) {
         <p className={`mt-1 text-sm ${styles.message}`}>{toast.message}</p>
       </div>
       <button
+        type="button"
+        aria-label="Dismiss notification"
         onClick={handleClose}
         className={`ml-4 shrink-0 transition-colors ${styles.close}`}
       >

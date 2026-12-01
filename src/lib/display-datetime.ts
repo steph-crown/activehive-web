@@ -7,8 +7,27 @@
 
 function toDate(input: string | Date | null | undefined): Date | null {
   if (input == null || input === "") return null;
+  if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input)) {
+    // `new Date("YYYY-MM-DD")` is UTC midnight, the previous day west of UTC.
+    return parseDateKey(input);
+  }
   const d = input instanceof Date ? input : new Date(input);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Calendar date `YYYY-MM-DD` in the viewer's time zone, never via UTC. */
+export function toDateKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** Parses the date part of a `YYYY-MM-DD` or ISO string as a local date. */
+export function parseDateKey(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 export function displayOrdinalDay(day: number): string {
@@ -43,7 +62,7 @@ export function formatDisplayTime(
 ): string {
   const d = toDate(input);
   if (!d) return "—";
-  let h = d.getHours();
+  const h = d.getHours();
   const m = d.getMinutes();
   const period = h >= 12 ? "pm" : "am";
   let h12 = h % 12;
@@ -67,11 +86,7 @@ export function localCalendarDateKey(
   input: string | Date | null | undefined,
 ): string | null {
   const d = toDate(input);
-  if (!d) return null;
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return d ? toDateKey(d) : null;
 }
 
 /**
@@ -83,7 +98,7 @@ export function formatClockString12h(clock: string | null | undefined): string {
   if (!t) return "—";
   const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t);
   if (!m) return t;
-  let hour = Number.parseInt(m[1] ?? "0", 10);
+  const hour = Number.parseInt(m[1] ?? "0", 10);
   const minute = m[2] ?? "00";
   if (!Number.isFinite(hour) || hour < 0 || hour > 23) return t;
   const period = hour >= 12 ? "pm" : "am";

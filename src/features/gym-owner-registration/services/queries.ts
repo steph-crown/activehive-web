@@ -3,32 +3,28 @@ import { gymOwnerRegistrationApi } from "./api";
 
 export const gymOwnerRegistrationQueryKeys = {
   all: ["gym-owner-registration"] as const,
-  sessionStatus: (sessionId: string) =>
+  sessionStatus: (sessionId: string | null) =>
     [...gymOwnerRegistrationQueryKeys.all, "session-status", sessionId] as const,
-  applicationStatus: (sessionId: string) =>
-    [...gymOwnerRegistrationQueryKeys.all, "application-status", sessionId] as const,
+  mySession: () => [...gymOwnerRegistrationQueryKeys.all, "my-session"] as const,
 };
 
 export const useSessionStatusQuery = (sessionId: string | null) =>
   useQuery({
-    queryKey: sessionId
-      ? gymOwnerRegistrationQueryKeys.sessionStatus(sessionId)
-      : ["gym-owner-registration", "session-status", "empty"],
-    queryFn: () =>
-      sessionId
-        ? gymOwnerRegistrationApi.getSessionStatus(sessionId)
-        : Promise.resolve(null),
+    queryKey: gymOwnerRegistrationQueryKeys.sessionStatus(sessionId),
+    queryFn: () => gymOwnerRegistrationApi.getSessionStatus(sessionId as string),
     enabled: Boolean(sessionId),
   });
 
-export const useApplicationStatusQuery = (sessionId: string | null) =>
+/** The signed-in owner's application and how far it has got. */
+export const useMyRegistrationQuery = (enabled: boolean) =>
   useQuery({
-    queryKey: sessionId
-      ? gymOwnerRegistrationQueryKeys.applicationStatus(sessionId)
-      : ["gym-owner-registration", "application-status", "empty"],
-    queryFn: () =>
-      sessionId
-        ? gymOwnerRegistrationApi.getApplicationStatus(sessionId)
-        : Promise.resolve(null),
-    enabled: Boolean(sessionId),
+    queryKey: gymOwnerRegistrationQueryKeys.mySession(),
+    queryFn: async () => {
+      const [session, status] = await Promise.all([
+        gymOwnerRegistrationApi.getMySession(),
+        gymOwnerRegistrationApi.getMySessionStatus(),
+      ]);
+      return { ...session, ...status };
+    },
+    enabled,
   });

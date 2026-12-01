@@ -19,6 +19,7 @@ import { UploadLocationImageModal } from "./upload-location-image-modal";
 import { UpdateCoverImageModal } from "./update-cover-image-modal";
 import { formatDisplayDate } from "@/lib/display-datetime";
 import { formatNgn } from "@/lib/format-ngn";
+import { QueryError } from "@/components/molecules/query-error";
 
 export function LocationDetailsPage() {
   const { id } = useParams<{ id: string }>();
@@ -26,8 +27,13 @@ export function LocationDetailsPage() {
   const { showSuccess, showError } = useToast();
   const [isUploadModalOpen, setIsUploadModalOpen] = React.useState(false);
   const [isCoverModalOpen, setIsCoverModalOpen] = React.useState(false);
-  const { data: location, isLoading, refetch } = useLocationQuery(id || "");
-  const { data: facilities } = useFacilitiesQuery(id || "");
+  const {
+    data: location,
+    isLoading,
+    error,
+    refetch,
+  } = useLocationQuery(id || "");
+  const facilities = useFacilitiesQuery(id || "");
   const { mutateAsync: deleteImage, isPending: isDeleting } =
     useDeleteLocationImageMutation(id || "");
 
@@ -71,8 +77,12 @@ export function LocationDetailsPage() {
   if (!location) {
     return (
       <DashboardLayout>
-        <div className="flex items-center justify-center py-10">
-          <p className="text-muted-foreground">Location not found</p>
+        <div className="px-4 py-10 lg:px-6">
+          <QueryError
+            title="We couldn't load this location"
+            error={error}
+            onRetry={() => void refetch()}
+          />
         </div>
       </DashboardLayout>
     );
@@ -149,7 +159,9 @@ export function LocationDetailsPage() {
           >
             <CardContent className="space-y-3 p-0">
               <p className="text-sm text-muted-foreground">Facilities</p>
-              <p className="font-bebas text-4xl leading-none">{facilities?.length || 0}</p>
+              <p className="font-bebas text-4xl leading-none">
+                {facilities.data?.length ?? "—"}
+              </p>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span>View facilities</span>
                 <IconChevronRight className="h-4 w-4" />
@@ -259,28 +271,28 @@ export function LocationDetailsPage() {
             </TabsContent>
 
             <TabsContent value="payment" className="mt-5">
-              <div className="grid items-start grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="rounded-md border border-[#F4F4F4] bg-white p-4">
-                  <p className="text-xs text-muted-foreground">Account Name</p>
-                  <p className="mt-1 text-sm">{locationData.paymentAccount.accountName}</p>
+              {locationData.paymentAccount?.accountNumber ? (
+                <div className="grid items-start grid-cols-1 gap-4 md:grid-cols-2">
+                  {[
+                    ["Account Name", locationData.paymentAccount.accountName],
+                    ["Bank Name", locationData.paymentAccount.bankName],
+                    ["Account Type", locationData.paymentAccount.accountType],
+                    [
+                      "Account Number",
+                      `****${locationData.paymentAccount.accountNumber.slice(-4)}`,
+                    ],
+                  ].map(([label, value]) => (
+                    <div key={label} className="bg-card rounded-md border p-4">
+                      <p className="text-xs text-muted-foreground">{label}</p>
+                      <p className="mt-1 text-sm">{value || "—"}</p>
+                    </div>
+                  ))}
                 </div>
-                <div className="rounded-md border border-[#F4F4F4] bg-white p-4">
-                  <p className="text-xs text-muted-foreground">Bank Name</p>
-                  <p className="mt-1 text-sm">{locationData.paymentAccount.bankName}</p>
-                </div>
-                <div className="rounded-md border border-[#F4F4F4] bg-white p-4">
-                  <p className="text-xs text-muted-foreground">Account Type</p>
-                  <p className="mt-1 text-sm capitalize">
-                    {locationData.paymentAccount.accountType}
-                  </p>
-                </div>
-                <div className="rounded-md border border-[#F4F4F4] bg-white p-4">
-                  <p className="text-xs text-muted-foreground">Account Number</p>
-                  <p className="mt-1 text-sm">
-                    ****{locationData.paymentAccount.accountNumber.slice(-4)}
-                  </p>
-                </div>
-              </div>
+              ) : (
+                <p className="text-muted-foreground text-sm">
+                  No payment account is on record for this location.
+                </p>
+              )}
             </TabsContent>
 
             <TabsContent value="metrics" className="mt-5">
@@ -326,7 +338,7 @@ export function LocationDetailsPage() {
                   <div className="grid items-start grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
                     {locationData.images.map((imageUrl, index) => (
                       <div
-                        key={index}
+                        key={imageUrl}
                         className="group relative overflow-hidden rounded-md border border-[#F4F4F4]"
                       >
                         <img
@@ -337,7 +349,9 @@ export function LocationDetailsPage() {
                         <Button
                           variant="destructive"
                           size="icon"
-                          className="absolute top-2 right-2 opacity-0 transition-opacity group-hover:opacity-100"
+                          // Always visible on touch screens and when focused.
+                          className="absolute top-2 right-2 transition-opacity focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                          aria-label={`Delete location image ${index + 1}`}
                           onClick={() => handleDeleteImage(index.toString())}
                           disabled={isDeleting}
                         >

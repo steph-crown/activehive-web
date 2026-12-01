@@ -151,8 +151,8 @@ export interface DataTableProps<TData> {
 export function DataTable<TData>({
   data: initialData,
   columns,
-  enableDragAndDrop = true,
-  enableRowSelection = true,
+  enableDragAndDrop = false,
+  enableRowSelection = false,
   enableTabs = false,
   enableColumnVisibility = true,
   getRowId,
@@ -486,11 +486,13 @@ export function DataTable<TData>({
                 />
               </SelectTrigger>
               <SelectContent side="top">
-                {[10, 20, 30, 40, 50].map((pageSize) => (
+                {[...new Set([defaultPageSize, 10, 20, 30, 40, 50])]
+                  .sort((a, b) => a - b)
+                  .map((pageSize) => (
                   <SelectItem key={pageSize} value={`${pageSize}`}>
                     {pageSize}
                   </SelectItem>
-                ))}
+                  ))}
               </SelectContent>
             </Select>
           </div>
@@ -500,7 +502,7 @@ export function DataTable<TData>({
             ) : (
               <>
                 Page {table.getState().pagination.pageIndex + 1} of{" "}
-                {table.getPageCount()}
+                {Math.max(1, table.getPageCount())}
               </>
             )}
           </div>

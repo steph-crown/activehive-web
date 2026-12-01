@@ -97,24 +97,6 @@ export const locationsApi = {
       }
     );
   },
-  uploadLocationVideo: (
-    locationId: string,
-    video: File,
-  ): Promise<{ imageUrl?: string; videoUrl?: string; url?: string }> => {
-    const formData = new FormData();
-    formData.append("video", video);
-    return apiClient.post<{ imageUrl?: string; videoUrl?: string; url?: string }>(
-      `${locationsPath}/${locationId}/videos`,
-      formData,
-      {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-      }
-    );
-  },
-  getCoverImage: (locationId: string): Promise<{ imageUrl: string }> =>
-    apiClient.get<{ imageUrl: string }>(`${locationsPath}/${locationId}/cover-image`),
   getOperatingHours: (
     locationId: string,
   ): Promise<LocationOperatingHoursDay[]> =>

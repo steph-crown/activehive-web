@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { useEffect } from "react";
 import { IconCalendar, IconDownload, IconFilter, IconSearch } from "@tabler/icons-react";
 import { InlineLabeledDateField } from "@/components/molecules/inline-labeled-date-field";
-import { useLocationStore } from "@/store";
+import { useSelectedLocationId } from "@/hooks/use-selected-location";
+import { useAuthStore } from "@/store/auth.store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,10 +45,12 @@ type TableFilterBarProps = {
   memberDisabled?: boolean;
   dateValue?: string;
   onDateChange?: (value: string) => void;
+  /** Visible label saying what the single date filters by. */
+  dateLabel?: string;
   /** When set with `onDateToChange`, shows a second date field for the end of the range. */
   dateToValue?: string;
   onDateToChange?: (value: string) => void;
-  /** When false, hides the export button unless `actionNode` is set. */
+  /** Defaults to showing the button only when `onActionClick` is provided. */
   showExportButton?: boolean;
   actionLabel?: string;
   onActionClick?: () => void;
@@ -80,24 +82,19 @@ export function TableFilterBar({
   memberDisabled = false,
   dateValue,
   onDateChange,
+  dateLabel,
   dateToValue,
   onDateToChange,
-  showExportButton = true,
+  showExportButton,
   actionLabel = "Export",
   onActionClick,
   actionNode,
 }: Readonly<TableFilterBarProps>) {
-  const { selectedLocationId } = useLocationStore();
-  const showLocationDropdown = selectedLocationId === null;
-
-  useEffect(() => {
-    if (
-      selectedLocationId != null &&
-      locationValue !== selectedLocationId
-    ) {
-      onLocationChange(selectedLocationId);
-    }
-  }, [selectedLocationId, locationValue, onLocationChange]);
+  // With a branch picked in the header, pages filter by it and this is hidden.
+  const selectedLocationId = useSelectedLocationId();
+  const isOwner = useAuthStore((state) => state.user?.role === "gym_owner");
+  const showLocationDropdown = isOwner && selectedLocationId === null;
+  const showExport = showExportButton ?? Boolean(onActionClick);
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2.5">
@@ -219,9 +216,12 @@ export function TableFilterBar({
           />
         </>
       ) : onDateChange != null ? (
-        <div className="relative">
-          <Label htmlFor="filter-date" className="sr-only">
-            Date
+        <div className="relative flex items-center gap-2">
+          <Label
+            htmlFor="filter-date"
+            className={dateLabel ? "text-muted-foreground text-xs" : "sr-only"}
+          >
+            {dateLabel ?? "Date"}
           </Label>
           <Input
             id="filter-date"
@@ -236,7 +236,7 @@ export function TableFilterBar({
 
       {actionNode !== undefined ? (
         actionNode
-      ) : showExportButton ? (
+      ) : showExport ? (
         <Button
           variant="outline"
           className="h-10 border-[#F4F4F4]"

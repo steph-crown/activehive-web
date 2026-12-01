@@ -4,17 +4,42 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useLocationStore } from "@/store";
+import { useSelectedLocationId } from "@/hooks/use-selected-location";
+import { useAuthStore, useLocationStore } from "@/store";
 import { useLocationsQuery } from "@/features/locations/services";
 import { IconMapPin, IconChevronDown } from "@tabler/icons-react";
 
 export function LocationSelector() {
-  const { selectedLocationId, setSelectedLocation } = useLocationStore();
-  const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
+  const setSelectedLocation = useLocationStore((s) => s.setSelectedLocation);
+  const selectedLocationId = useSelectedLocationId();
+  const isOwner = useAuthStore((s) => s.user?.role === "gym_owner");
+  const {
+    data: locations,
+    isLoading: locationsLoading,
+    isError,
+    refetch,
+  } = useLocationsQuery();
 
   const selectedLocation = locations?.find(
     (loc) => loc.id === selectedLocationId
   );
+
+  if (!isOwner) return null;
+
+  if (isError) {
+    return (
+      <button
+        type="button"
+        onClick={() => void refetch()}
+        className="text-destructive text-sm"
+      >
+        Locations failed to load. Retry
+      </button>
+    );
+  }
+
+  let label = selectedLocation ? selectedLocation.locationName : "Global";
+  if (locationsLoading) label = "Loading…";
 
   return (
     <DropdownMenu>
@@ -24,9 +49,7 @@ export function LocationSelector() {
           disabled={locationsLoading}
         >
           <IconMapPin className="h-4 w-4" />
-          <span>
-            {selectedLocation ? selectedLocation.locationName : "Global"}
-          </span>
+          <span>{label}</span>
           <IconChevronDown className="h-4 w-4" />
         </button>
       </DropdownMenuTrigger>

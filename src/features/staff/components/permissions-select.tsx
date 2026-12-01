@@ -9,10 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
-import {
-  ALL_PERMISSION_CODES,
-  type PermissionFeatureGroup,
-} from "../constants/permission-groups";
+import type { PermissionFeatureGroup } from "../constants/permission-groups";
 
 type PermissionsSelectProps = {
   groups: PermissionFeatureGroup[];
@@ -54,8 +51,12 @@ export function PermissionsSelect({
     [onChange, value],
   );
 
-  const selectedCount = value.length;
-  const totalCount = ALL_PERMISSION_CODES.length;
+  const allCodes = React.useMemo(
+    () => groups.flatMap((group) => group.permissions.map((p) => p.code)),
+    [groups],
+  );
+  const selectedCount = allCodes.filter((code) => selectedSet.has(code)).length;
+  const totalCount = allCodes.length;
 
   return (
     <div className={cn("rounded-md border border-[#F4F4F4] bg-white", className)}>
@@ -69,7 +70,7 @@ export function PermissionsSelect({
             size="sm"
             variant="outline"
             className="h-8 border-[#F4F4F4]"
-            onClick={() => onChange(ALL_PERMISSION_CODES)}
+            onClick={() => onChange([...new Set([...value, ...allCodes])])}
             disabled={disabled || selectedCount === totalCount}
           >
             Select all
@@ -80,7 +81,7 @@ export function PermissionsSelect({
             variant="outline"
             className="h-8 border-[#F4F4F4]"
             onClick={() => onChange([])}
-            disabled={disabled || selectedCount === 0}
+            disabled={disabled || value.length === 0}
           >
             Clear all
           </Button>
@@ -109,32 +110,32 @@ export function PermissionsSelect({
                 value={group.key}
                 className="border-b border-[#F4F4F4] px-3"
               >
-                <AccordionTrigger className="py-3 hover:no-underline">
-                  <div className="flex w-full items-center justify-between gap-3 pr-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Checkbox
-                        checked={indeterminate ? "indeterminate" : allSelected}
-                        disabled={disabled}
-                        onClick={(event) => event.stopPropagation()}
-                        onCheckedChange={(checked) => {
-                          const shouldSelectAll = checked === true;
-                          toggleFeature(groupCodes, shouldSelectAll);
-                        }}
-                        aria-label={`Select all permissions in ${group.label}`}
-                      />
-                      <span className="truncate text-sm font-medium">
-                        {group.label}
-                      </span>
-                    </div>
-
-                    <div className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs">
-                      <span>
-                        {selectedInGroup}/{groupCodes.length} selected
-                      </span>
-                      {indeterminate ? <IconMinus className="size-3" /> : null}
-                    </div>
+                {/* The checkbox sits beside the trigger: buttons can't nest. */}
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    checked={indeterminate ? "indeterminate" : allSelected}
+                    disabled={disabled}
+                    onCheckedChange={(checked) =>
+                      toggleFeature(groupCodes, checked === true)
+                    }
+                    aria-label={`Select all permissions in ${group.label}`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <AccordionTrigger className="py-3 hover:no-underline">
+                      <div className="flex w-full items-center justify-between gap-3 pr-2">
+                        <span className="truncate text-sm font-medium">
+                          {group.label}
+                        </span>
+                        <div className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs">
+                          <span>
+                            {selectedInGroup}/{groupCodes.length} selected
+                          </span>
+                          {indeterminate ? <IconMinus className="size-3" /> : null}
+                        </div>
+                      </div>
+                    </AccordionTrigger>
                   </div>
-                </AccordionTrigger>
+                </div>
 
                 <AccordionContent className="pb-3">
                   <div className="space-y-2">

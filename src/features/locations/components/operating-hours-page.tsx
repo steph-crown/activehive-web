@@ -31,6 +31,7 @@ import {
   toPutOperatingHoursPayload,
 } from "../lib/merge-operating-hours";
 import type { OperatingHoursLocationState } from "../constants/operating-hours-nav";
+import { QueryError } from "@/components/molecules/query-error";
 
 /** Monday → Sunday display order; `dayOfWeek` still 0–6 (Sun–Sat) for the API. */
 const DISPLAY_ORDER: readonly number[] = [1, 2, 3, 4, 5, 6, 0];
@@ -52,22 +53,21 @@ function formatSummary(row: LocationOperatingHoursDay) {
   return `Open · ${row.openingTime} – ${row.closingTime}`;
 }
 
-function createTimeOptions() {
-  const options: string[] = [];
-  for (let hour = 0; hour < 24; hour += 1) {
-    for (const minute of ["00", "30"]) {
-      options.push(`${String(hour).padStart(2, "0")}:${minute}`);
-    }
-  }
-  return options;
-}
+const HALF_HOURS = Array.from(
+  { length: 48 },
+  (_, i) =>
+    `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`,
+);
+
+/** Half-hour steps, plus the stored value if it falls between them. */
+const timeOptions = (current: string) =>
+  [...new Set([...HALF_HOURS, current])].sort();
 
 export function OperatingHoursPage() {
   const { id: locationId } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { state: locationState } = useLocation();
   const { showSuccess, showError } = useToast();
-  const timeOptions = useMemo(() => createTimeOptions(), []);
 
   const { data: locationRes } = useLocationQuery(locationId ?? "");
   const {
@@ -75,10 +75,17 @@ export function OperatingHoursPage() {
     isLoading: hoursLoading,
     isError: hoursError,
     error: hoursQueryError,
+    refetch,
   } = useOperatingHoursQuery(locationId);
   const putHours = usePutOperatingHoursMutation(locationId ?? "");
 
-  const [schedule, setSchedule] = useState<LocationOperatingHoursDay[]>([]);
+  // `null` until edited, so a background refetch never overwrites changes.
+  const [draft, setDraft] = useState<LocationOperatingHoursDay[] | null>(null);
+  const saved = useMemo(
+    () => (hoursData ? mergeOperatingHoursApi(hoursData) : []),
+    [hoursData],
+  );
+  const schedule = draft ?? saved;
   const [openAccordionItem, setOpenAccordionItem] = useState<string>("1");
 
   const locationName = locationRes?.location?.locationName;
@@ -94,11 +101,8 @@ export function OperatingHoursPage() {
       ? "Back to Locations"
       : `Back to ${locationName?.trim() ? locationName : "location"}`;
 
-  useEffect(() => {
-    if (hoursData !== undefined) {
-      setSchedule(mergeOperatingHoursApi(hoursData));
-    }
-  }, [hoursData]);
+  // A different location starts from its own saved hours.
+  useEffect(() => setDraft(null), [locationId]);
 
   const orderedRows = useMemo(() => {
     return DISPLAY_ORDER.map((dw) =>
@@ -110,23 +114,38 @@ export function OperatingHoursPage() {
     dayOfWeek: number,
     update: Partial<LocationOperatingHoursDay>,
   ) => {
-    setSchedule((prev) =>
-      prev.map((item) =>
+    setDraft(
+      schedule.map((item) =>
         item.dayOfWeek === dayOfWeek ? { ...item, ...update } : item,
       ),
     );
   };
 
-  const handleCancel = () => {
-    if (hoursData !== undefined) {
-      setSchedule(mergeOperatingHoursApi(hoursData));
-    }
+  const copyToAllDays = (source: LocationOperatingHoursDay) => {
+    setDraft(
+      schedule.map((item) => ({ ...source, dayOfWeek: item.dayOfWeek })),
+    );
   };
+
+  const handleCancel = () => setDraft(null);
 
   const handleSave = () => {
     if (!locationId) return;
+    const invalid = schedule.find(
+      (day) => day.isOpen && day.closingTime <= day.openingTime,
+    );
+    if (invalid) {
+      showError(
+        "Check the times",
+        `${DAY_LABELS[invalid.dayOfWeek]} must close after it opens.`,
+      );
+      setOpenAccordionItem(String(invalid.dayOfWeek));
+      return;
+    }
     putHours.mutate(toPutOperatingHoursPayload(schedule), {
-      onSuccess: () => {
+      onSuccess: async () => {
+        await refetch();
+        setDraft(null);
         showSuccess("Saved", "Operating hours updated for this location.");
       },
       onError: (err) => {
@@ -186,14 +205,11 @@ export function OperatingHoursPage() {
               </div>
             </Card>
           ) : hasError ? (
-            <Card className="gap-6 border-[#F4F4F4] bg-white p-6 shadow-none">
-              <p className="text-destructive text-sm">
-                {getApiErrorMessage(
-                  hoursQueryError,
-                  "Could not load operating hours.",
-                )}
-              </p>
-            </Card>
+            <QueryError
+              title="Could not load operating hours"
+              error={hoursQueryError}
+              onRetry={() => void refetch()}
+            />
           ) : (
             <Card className="gap-6 border-[#F4F4F4] bg-white p-6 shadow-none">
               <Accordion
@@ -255,7 +271,7 @@ export function OperatingHoursPage() {
                                   <SelectValue placeholder="Opening time" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  {timeOptions.map((time) => (
+                                  {timeOptions(item.openingTime).map((time) => (
                                     <SelectItem
                                       key={`${item.dayOfWeek}-open-${time}`}
                                       value={time}
@@ -280,7 +296,7 @@ export function OperatingHoursPage() {
                                   <SelectValue placeholder="Closing time" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  {timeOptions.map((time) => (
+                                  {timeOptions(item.closingTime).map((time) => (
                                     <SelectItem
                                       key={`${item.dayOfWeek}-close-${time}`}
                                       value={time}
@@ -298,6 +314,14 @@ export function OperatingHoursPage() {
                             {DAY_LABELS[item.dayOfWeek]}.
                           </div>
                         )}
+                        <Button
+                          type="button"
+                          variant="link"
+                          className="h-auto w-fit p-0"
+                          onClick={() => copyToAllDays(item)}
+                        >
+                          Copy to all days
+                        </Button>
                       </div>
                     </AccordionContent>
                   </AccordionItem>
@@ -308,7 +332,7 @@ export function OperatingHoursPage() {
                 <Button
                   variant="outline"
                   onClick={handleCancel}
-                  disabled={putHours.isPending}
+                  disabled={putHours.isPending || !draft}
                 >
                   Cancel
                 </Button>

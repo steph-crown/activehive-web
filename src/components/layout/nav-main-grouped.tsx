@@ -31,6 +31,8 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
+import { useAccess } from "@/features/access/hooks/use-access";
+import { getRouteAccess } from "@/features/access/lib/permissions";
 
 type NavSubItem = {
   title: string;
@@ -54,6 +56,9 @@ export function NavMainGrouped() {
 
   const isGymProfileActive = pathname === "/dashboard/gym-profile";
 
+  const { can } = useAccess();
+  const canSee = (href: string) => can(getRouteAccess(href));
+
   const isPlansActive =
     pathname === "/dashboard/membership-plans" ||
     pathname.startsWith("/dashboard/membership-plans/");
@@ -76,7 +81,7 @@ export function NavMainGrouped() {
   const isAddLocationActive = pathname === "/dashboard/locations/new";
   const isMembersListActive = pathname === "/dashboard/members";
   const isAddMemberActive = pathname === "/dashboard/members/new";
-  const isMemberDetailOrEditActive =
+  const isMemberDetailActive =
     /^\/dashboard\/members\/[^/]+$/.test(pathname) ||
     /^\/dashboard\/members\/[^/]+\/edit$/.test(pathname);
 
@@ -85,7 +90,7 @@ export function NavMainGrouped() {
       title: "Members",
       icon: IconUsers,
       isActive:
-        isMembersListActive || isAddMemberActive || isMemberDetailOrEditActive,
+        isMembersListActive || isAddMemberActive || isMemberDetailActive,
       items: [
         {
           title: "All Members",
@@ -102,11 +107,7 @@ export function NavMainGrouped() {
     {
       title: "Membership Plans",
       icon: IconCreditCard,
-      isActive:
-        isPlansActive ||
-        isSubscriptionsActive ||
-        isAllTrainersActive ||
-        isTrainerAssignmentsActive,
+      isActive: isPlansActive || isSubscriptionsActive,
       items: [
         {
           title: "Plans",
@@ -158,24 +159,12 @@ export function NavMainGrouped() {
       title: "Payments",
       icon: IconCurrencyNaira,
       isActive: pathname === "/dashboard/payments/transactions",
-      // || pathname === "/dashboard/payments/invoices" ||
-      // pathname === "/dashboard/payments/refunds",
       items: [
         {
           title: "Transactions",
           href: "/dashboard/payments/transactions",
           isActive: pathname === "/dashboard/payments/transactions",
         },
-        // {
-        //   title: "Invoices",
-        //   href: "/dashboard/payments/invoices",
-        //   isActive: pathname === "/dashboard/payments/invoices",
-        // },
-        // {
-        //   title: "Refunds",
-        //   href: "/dashboard/payments/refunds",
-        //   isActive: pathname === "/dashboard/payments/refunds",
-        // },
       ],
     },
     {
@@ -183,8 +172,7 @@ export function NavMainGrouped() {
       icon: IconMessage,
       isActive:
         pathname === "/dashboard/marketing/promo-codes" ||
-        pathname === "/dashboard/marketing/email-campaigns" ||
-        pathname === "/dashboard/marketing/sms-campaigns",
+        pathname === "/dashboard/marketing/email-campaigns",
       items: [
         {
           title: "Promo Codes",
@@ -196,11 +184,6 @@ export function NavMainGrouped() {
           href: "/dashboard/marketing/email-campaigns",
           isActive: pathname === "/dashboard/marketing/email-campaigns",
         },
-        // {
-        //   title: "SMS Campaigns",
-        //   href: "/dashboard/marketing/sms-campaigns",
-        //   isActive: pathname === "/dashboard/marketing/sms-campaigns",
-        // },
       ],
     },
     {
@@ -223,7 +206,7 @@ export function NavMainGrouped() {
     {
       title: "Locations",
       icon: IconMapPin,
-      isActive: isAllLocationsActive || isAddLocationActive,
+      isActive: pathname.startsWith("/dashboard/locations"),
       items: [
         {
           title: "All Locations",
@@ -239,50 +222,63 @@ export function NavMainGrouped() {
     },
   ];
 
+  const visibleGroups = groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => canSee(item.href)),
+    }))
+    .filter((group) => group.items.length > 0);
+
   return (
     <SidebarGroup>
       <SidebarGroupContent className="flex flex-col gap-2">
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              tooltip="Dashboard"
-              isActive={isDashboardActive}
-            >
-              <Link to="/dashboard">
-                <IconDashboard />
-                <span>Dashboard</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+          {canSee("/dashboard") ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                tooltip="Dashboard"
+                isActive={isDashboardActive}
+              >
+                <Link to="/dashboard">
+                  <IconDashboard />
+                  <span>Dashboard</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
 
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              tooltip="Check-In"
-              isActive={isCheckInActive}
-            >
-              <Link to="/dashboard/check-in">
-                <IconCalendarCheck />
-                <span>Check-In</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+          {canSee("/dashboard/check-in") ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                tooltip="Check-In"
+                isActive={isCheckInActive}
+              >
+                <Link to="/dashboard/check-in">
+                  <IconCalendarCheck />
+                  <span>Check-In</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
 
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              tooltip="Gym Profile"
-              isActive={isGymProfileActive}
-            >
-              <Link to="/dashboard/gym-profile">
-                <IconBuildingStore />
-                <span>Gym Profile</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+          {canSee("/dashboard/gym-profile") ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                tooltip="Gym Profile"
+                isActive={isGymProfileActive}
+              >
+                <Link to="/dashboard/gym-profile">
+                  <IconBuildingStore />
+                  <span>Gym Profile</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
 
-          {groups.map((group) => (
+          {visibleGroups.map((group) => (
             <Collapsible
               key={group.title}
               asChild

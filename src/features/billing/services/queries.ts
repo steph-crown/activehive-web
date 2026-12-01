@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { billingApi } from "./api";
 import type {
@@ -9,7 +8,6 @@ import type {
   SubscribeResponse,
   ChangePlanResponse,
 } from "../types";
-import { useSubscriptionStore } from "@/store";
 
 export const billingQueryKeys = {
   all: ["billing"] as const,
@@ -17,32 +15,14 @@ export const billingQueryKeys = {
   plans: () => [...billingQueryKeys.all, "plans"] as const,
 };
 
-export const useMySubscriptionQuery = () => {
-  const setSubscription = useSubscriptionStore(
-    (state) => state.setSubscription,
-  );
-
-  const queryResult = useQuery<MySubscriptionResponse>({
+export const useMySubscriptionQuery = ({
+  enabled = true,
+}: { enabled?: boolean } = {}) =>
+  useQuery<MySubscriptionResponse>({
     queryKey: billingQueryKeys.mySubscription(),
     queryFn: () => billingApi.getMySubscription(),
+    enabled,
   });
-
-  useEffect(() => {
-    if (queryResult.status === "success" && queryResult.data) {
-      const data = queryResult.data;
-      if (data.isActive || data.isTrial) {
-        setSubscription(data);
-      } else {
-        setSubscription(null);
-      }
-    }
-    if (queryResult.status === "error") {
-      setSubscription(null);
-    }
-  }, [queryResult.status, queryResult.data, setSubscription]);
-
-  return queryResult;
-};
 
 export const useGymOwnerPlansQuery = () =>
   useQuery<GymOwnerSubscriptionPlansResponse>({

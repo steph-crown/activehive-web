@@ -6,7 +6,6 @@ import {
   IconClock,
   IconFileText,
   IconQrcode,
-  IconUpload,
 } from "@tabler/icons-react";
 import { type ColumnDef } from "@tanstack/react-table";
 
@@ -15,6 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { TabsContent } from "@/components/ui/tabs";
+import { useAccess } from "@/features/access/hooks/use-access";
+import { PERMISSIONS } from "@/features/access/lib/permissions";
 import { useInstantCheckIn } from "@/features/check-in/hooks/use-instant-check-in";
 import { cn } from "@/lib/utils";
 import {
@@ -157,8 +158,8 @@ function LegalTile({ label, value }: { label: string; value: string }) {
 type PanelsProps = { detail: GymMemberDetail };
 
 export function MemberDetailTabPanels({ detail }: PanelsProps) {
-  const { executeCheckIn, loadingRowId } = useInstantCheckIn();
-  const isCheckingIn = loadingRowId === detail.memberId;
+  const { executeCheckIn, loadingRowIds } = useInstantCheckIn();
+  const isCheckingIn = loadingRowIds.has(detail.memberId);
 
   const m = detail.member;
   const c = detail.compliance;
@@ -168,6 +169,9 @@ export function MemberDetailTabPanels({ detail }: PanelsProps) {
   const documents = detail.documents ?? [];
   const goals = detail.fitnessGoals ?? [];
   const health = detail.health;
+  const memberships = detail.memberships ?? [];
+  const { can } = useAccess();
+  const canCheckIn = can(PERMISSIONS.checkInsCreate);
 
   const membershipId = dash(detail.membershipIdDisplay);
   const preferredTime = dash(detail.preferredWorkoutTime);
@@ -261,18 +265,7 @@ export function MemberDetailTabPanels({ detail }: PanelsProps) {
       {
         accessorKey: "invoiceRef",
         header: "Invoice",
-        cell: ({ row }) =>
-          row.original.invoiceRef ? (
-            <a
-              href="#"
-              className="text-primary font-medium underline-offset-4 hover:underline"
-              onClick={(e) => e.preventDefault()}
-            >
-              {row.original.invoiceRef}
-            </a>
-          ) : (
-            "—"
-          ),
+        cell: ({ row }) => row.original.invoiceRef || "—",
       },
     ],
     [],
@@ -470,12 +463,31 @@ export function MemberDetailTabPanels({ detail }: PanelsProps) {
       <TabsContent value="membership" className="mt-4">
         <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
           <SectionHeading>Membership details</SectionHeading>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <ReadBox label="Plan" value={dash(detail.membershipPlan?.name)} />
-            <ReadBox label="Status" value={dash(detail.status)} />
-            <ReadBox label="Start date" value={formatDob(detail.startDate)} />
-            <ReadBox label="End date" value={formatDob(detail.endDate)} />
-          </div>
+          {memberships.length === 0 ? (
+            <p className="text-muted-foreground mt-4 text-sm">
+              No memberships recorded.
+            </p>
+          ) : (
+            <ul className="mt-4 space-y-4">
+              {memberships.map((membership) => (
+                <li
+                  key={membership.id}
+                  className="grid gap-4 border-b pb-4 last:border-0 last:pb-0 md:grid-cols-2"
+                >
+                  <ReadBox
+                    label="Plan"
+                    value={dash(membership.membershipPlan?.name)}
+                  />
+                  <ReadBox label="Status" value={dash(membership.status)} />
+                  <ReadBox
+                    label="Start date"
+                    value={formatDob(membership.startDate)}
+                  />
+                  <ReadBox label="End date" value={formatDob(membership.endDate)} />
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       </TabsContent>
 
@@ -483,7 +495,7 @@ export function MemberDetailTabPanels({ detail }: PanelsProps) {
         <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <SectionHeading>Check-in history</SectionHeading>
-            {(detail.status ?? "").toLowerCase() === "active" && detail.location?.id && (
+            {canCheckIn && (detail.status ?? "").toLowerCase() === "active" && detail.location?.id && (
               <Button
                 className="shrink-0 gap-2 bg-[#FFC107] text-black hover:bg-[#e6ae06]"
                 disabled={isCheckingIn}
@@ -555,8 +567,7 @@ export function MemberDetailTabPanels({ detail }: PanelsProps) {
         <Card className="rounded-md border-[#F4F4F4] bg-white p-6 shadow-none">
           <SectionHeading>Member documents</SectionHeading>
           <p className="text-muted-foreground mt-2 max-w-2xl text-sm">
-            Upload and manage member documents such as waivers, ID copies, and
-            medical clearances.
+            Member documents such as waivers, ID copies, and medical clearances.
           </p>
           {documents.length === 0 ? (
             <p className="text-muted-foreground mt-6 text-sm">
@@ -581,14 +592,9 @@ export function MemberDetailTabPanels({ detail }: PanelsProps) {
                       Uploaded
                     </span>
                   ) : (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0 gap-1"
-                    >
-                      <IconUpload className="size-4" />
-                      Upload
-                    </Button>
+                    <span className="text-muted-foreground shrink-0 text-sm">
+                      Not uploaded
+                    </span>
                   )}
                 </div>
               ))}

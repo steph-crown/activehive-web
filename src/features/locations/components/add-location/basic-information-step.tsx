@@ -95,13 +95,24 @@ export function BasicInformationStep({
         </div>
       </div>
 
-      <div className="grid gap-2">
-        <Label>City *</Label>
-        <Input
-          value={form.city}
-          onChange={(event) => setField("city", event.target.value)}
-          placeholder="Lagos"
-        />
+      <div className="grid items-start grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid gap-2">
+          <Label>City *</Label>
+          <Input
+            value={form.city}
+            onChange={(event) => setField("city", event.target.value)}
+            placeholder="Lagos"
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="location-postal-code">Postal code</Label>
+          <Input
+            id="location-postal-code"
+            value={form.zipCode}
+            onChange={(event) => setField("zipCode", event.target.value)}
+            placeholder="Optional"
+          />
+        </div>
       </div>
 
       <div className="grid items-start grid-cols-1 gap-4 md:grid-cols-2">
@@ -133,6 +144,11 @@ export function BasicInformationStep({
             setField("coverImage", event.target.files?.[0] || null)
           }
         />
+        {form.coverImage ? (
+          <p className="text-muted-foreground text-xs">
+            Selected: {form.coverImage.name}
+          </p>
+        ) : null}
       </div>
 
       <div className="flex items-start gap-2">
@@ -147,6 +163,11 @@ export function BasicInformationStep({
           Set as Headquarters
         </Label>
       </div>
+      {form.isHeadquarters ? (
+        <p role="status" className="text-muted-foreground text-sm">
+          This will replace your current headquarters.
+        </p>
+      ) : null}
     </div>
   );
 }

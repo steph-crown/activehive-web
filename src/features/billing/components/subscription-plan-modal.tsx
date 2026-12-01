@@ -18,7 +18,10 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatNgn } from "@/lib/format-ngn";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { QueryError } from "@/components/molecules/query-error";
+import { formatPlanPrice } from "../lib/billing-display";
 import { cn } from "@/lib/utils";
 import type {
   GymOwnerSubscriptionPlan,
@@ -29,6 +32,7 @@ import {
   useGymOwnerPlansQuery,
   useSubscribeMutation,
   useChangePlanMutation,
+  useMySubscriptionQuery,
 } from "../services";
 import { useToast } from "@/hooks/use-toast";
 
@@ -39,10 +43,6 @@ type SubscriptionPlanModalProps = {
 };
 
 const FREE_TRIAL_ROW_ID = "__free_trial__";
-
-const formatCurrency = (amount: number) => formatNgn(amount);
-
-const formatBillingPeriodLabel = (period: string) => period.replace(/_/g, " ");
 
 const getCurrentPlanId = (subscription?: MySubscriptionResponse | undefined) =>
   subscription?.subscription?.platformPlanId ?? null;
@@ -158,6 +158,8 @@ type PaidPlanRowProps = {
   readonly isSelectingThisPlan: boolean;
   readonly isSwitchInFlight: boolean;
   readonly expanded: boolean;
+  /** Free trials are only granted to owners who have never subscribed. */
+  readonly offersTrial: boolean;
   readonly onExpandedChange: (open: boolean) => void;
   readonly onSelect: () => void;
 };
@@ -168,13 +170,15 @@ const PaidPlanRow: FC<PaidPlanRowProps> = ({
   isSelectingThisPlan,
   isSwitchInFlight,
   expanded,
+  offersTrial,
   onExpandedChange,
   onSelect,
 }) => {
-  const isFree = plan.price === 0;
-  const priceLine = isFree
-    ? "Free"
-    : `${formatCurrency(plan.price)} / ${formatBillingPeriodLabel(plan.billingPeriod)}`;
+  const trialDays = offersTrial ? (plan.trialDays ?? 0) : 0;
+  const priceLine =
+    Number(plan.price) === 0
+      ? "Free"
+      : formatPlanPrice(plan.price, plan.billingPeriod);
 
   const teaser =
     plan.description?.trim() ||
@@ -218,10 +222,10 @@ const PaidPlanRow: FC<PaidPlanRowProps> = ({
                 <p className="text-muted-foreground line-clamp-2 text-sm">
                   {teaser}
                 </p>
-                {!expanded && (plan.trialDays ?? 0) > 0 && (
+                {!expanded && trialDays > 0 && (
                   <p className="text-muted-foreground text-xs">
-                    Includes {plan.trialDays}-day free trial · expand for full
-                    details
+                    {trialDays}-day free trial for first-time subscribers ·
+                    expand for full details
                   </p>
                 )}
               </div>
@@ -268,9 +272,9 @@ const PaidPlanRow: FC<PaidPlanRowProps> = ({
                 No feature list provided for this plan.
               </p>
             )}
-            {(plan.trialDays ?? 0) > 0 && (
+            {trialDays > 0 && (
               <Badge variant="secondary" className="mt-3 text-xs">
-                {plan.trialDays}-day free trial
+                {trialDays}-day free trial for first-time subscribers
               </Badge>
             )}
           </div>
@@ -283,7 +287,8 @@ const PaidPlanRow: FC<PaidPlanRowProps> = ({
 export const SubscriptionPlanModal: FC<
   Readonly<SubscriptionPlanModalProps>
 > = ({ open, onOpenChange, subscription }) => {
-  const { data, isLoading, error } = useGymOwnerPlansQuery();
+  const { data, isLoading, error, refetch } = useGymOwnerPlansQuery();
+  const { data: current } = useMySubscriptionQuery();
   const { mutateAsync: subscribe, isPending: isSubscribePending } =
     useSubscribeMutation();
   const { mutateAsync: changePlan, isPending: isChangePending } =
@@ -292,11 +297,17 @@ export const SubscriptionPlanModal: FC<
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [selectingPlanId, setSelectingPlanId] = useState<string | null>(null);
+  const [planToConfirm, setPlanToConfirm] =
+    useState<GymOwnerSubscriptionPlan | null>(null);
+  const [promoCode, setPromoCode] = useState("");
+  const offersTrial = current?.hasSubscription === false;
 
   useEffect(() => {
     if (!open) {
       setExpandedId(null);
       setSelectingPlanId(null);
+      setPlanToConfirm(null);
+      setPromoCode("");
     }
   }, [open]);
 
@@ -314,12 +325,16 @@ export const SubscriptionPlanModal: FC<
     try {
       let paymentUrl: string | null = null;
 
+      let startedTrial = false;
+      const code = promoCode.trim() || undefined;
+
       if (subscription?.subscription?.id) {
-        const result = await changePlan({ newPlanId: plan.id });
+        const result = await changePlan({ newPlanId: plan.id, promoCode: code });
         paymentUrl = result.paymentUrl;
       } else {
-        const result = await subscribe({ planId: plan.id });
+        const result = await subscribe({ planId: plan.id, promoCode: code });
         paymentUrl = result.paymentUrl;
+        startedTrial = result.subscription.isTrial;
       }
 
       if (paymentUrl) {
@@ -333,11 +348,10 @@ export const SubscriptionPlanModal: FC<
       // No payment needed (trial start or downgrade) — show success.
       onOpenChange(false);
       if (!subscription?.subscription?.id) {
-        const trialDays = plan.trialDays ?? 0;
         showSuccess(
           "Subscribed",
-          trialDays > 0
-            ? `Your ${trialDays}-day free trial has started.`
+          startedTrial
+            ? `Your ${plan.trialDays}-day free trial has started.`
             : "You are now subscribed.",
         );
       } else {
@@ -356,7 +370,7 @@ export const SubscriptionPlanModal: FC<
   const currentPlanLabel =
     subscription?.subscription?.platformPlan?.name ??
     subscription?.subscription?.plan ??
-    "Free Trial";
+    (subscription?.isTrial ? "Free trial" : "None");
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -373,7 +387,7 @@ export const SubscriptionPlanModal: FC<
           </DialogDescription>
           <p className="text-muted-foreground pt-1 text-xs">
             Tap a row to expand features. Use{" "}
-            <span className="font-medium">Select</span> to switch plans.
+            <span className="font-medium">Select</span> to choose a plan.
           </p>
         </DialogHeader>
 
@@ -399,16 +413,18 @@ export const SubscriptionPlanModal: FC<
             </div>
           )}
           {!isLoading && error && (
-            <p className="text-destructive text-sm">
-              Failed to load plans. Please try again later.
-            </p>
+            <QueryError
+              title="Failed to load plans"
+              error={error}
+              onRetry={() => void refetch()}
+            />
           )}
           {!isLoading && !error && plans.length === 0 && (
             <p className="text-muted-foreground text-sm">
               No subscription plans are currently available.
             </p>
           )}
-          {!isLoading && !error && plans.length > 0 && (
+          {!isLoading && !error && plans.length > 0 && !planToConfirm && (
             <div className="flex flex-col gap-4">
               {showFreeTrialCard && (
                 <FreeTrialPlanRow
@@ -432,11 +448,71 @@ export const SubscriptionPlanModal: FC<
                     isSelectingThisPlan={selectingPlanId === plan.id}
                     isSwitchInFlight={isSwitchInFlight}
                     expanded={expandedId === plan.id}
+                    offersTrial={offersTrial}
                     onExpandedChange={(next) => setPlanExpanded(plan.id, next)}
-                    onSelect={() => void handleChoosePlan(plan)}
+                    onSelect={() => setPlanToConfirm(plan)}
                   />
                 );
               })}
+            </div>
+          )}
+          {planToConfirm && (
+            <div className="space-y-4">
+              <h3 className="font-semibold">Confirm your choice</h3>
+              <dl className="space-y-2 text-sm">
+                {subscription?.subscription?.id ? (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-muted-foreground">Current</dt>
+                    <dd className="text-right">
+                      {currentPlanLabel}
+                      {subscription.subscription.platformPlan
+                        ? ` · ${formatPlanPrice(
+                            subscription.subscription.platformPlan.price,
+                            subscription.subscription.platformPlan.billingPeriod,
+                          )}`
+                        : ""}
+                    </dd>
+                  </div>
+                ) : null}
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted-foreground">New</dt>
+                  <dd className="text-right font-medium">
+                    {planToConfirm.name} ·{" "}
+                    {formatPlanPrice(
+                      planToConfirm.price,
+                      planToConfirm.billingPeriod,
+                    )}
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-muted-foreground text-sm">
+                {subscription?.subscription?.id
+                  ? "If a payment is needed you'll go to Paystack. Otherwise the change applies immediately and your billing period may restart."
+                  : "If a payment is needed you'll go to Paystack to complete it."}
+              </p>
+              <div className="space-y-1.5">
+                <Label htmlFor="plan-promo-code">Promo code (optional)</Label>
+                <Input
+                  id="plan-promo-code"
+                  value={promoCode}
+                  onChange={(event) => setPromoCode(event.target.value)}
+                />
+              </div>
+              <div className="flex justify-end gap-3">
+                <Button
+                  variant="outline"
+                  disabled={isSwitchInFlight}
+                  onClick={() => setPlanToConfirm(null)}
+                >
+                  Back
+                </Button>
+                <Button
+                  loading={isSwitchInFlight}
+                  onClick={() => void handleChoosePlan(planToConfirm)}
+                >
+                  Confirm
+                </Button>
+              </div>
             </div>
           )}
         </div>

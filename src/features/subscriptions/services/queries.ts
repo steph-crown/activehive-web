@@ -43,11 +43,15 @@ export const subscriptionsQueryKeys = {
   detail: (id: string) => [...subscriptionsQueryKeys.all, "detail", id] as const,
 };
 
-export const useSubscriptionsQuery = (filters?: SubscriptionsFilters) =>
+export const useSubscriptionsQuery = (
+  filters?: SubscriptionsFilters,
+  options?: { enabled?: boolean },
+) =>
   useQuery<SubscriptionsResponse>({
     queryKey: subscriptionsQueryKeys.list(filters),
     queryFn: () => subscriptionsApi.getSubscriptions(filters),
     placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
   });
 
 export const useSubscriptionStatisticsQuery = (locationId?: string) =>

@@ -17,9 +17,10 @@ type SummaryMetricCardProps = {
   iconBgVar: string;
   iconColorVar: string;
   valueColorVar: string;
-  percentChange: number;
-  isPositive: boolean;
-  comparisonText: string;
+  /** Pass only when there is a real change to compare; omit to hide the trend. */
+  percentChange?: number;
+  isPositive?: boolean;
+  comparisonText?: string;
   hoverShadowClass: string;
   style?: React.CSSProperties;
 };
@@ -39,7 +40,8 @@ export function SummaryMetricCard({
   style,
 }: Readonly<SummaryMetricCardProps>) {
   const TrendIcon = isPositive ? IconTrendingUp : IconTrendingDown;
-  const percent = Math.abs(percentChange);
+  const hasTrend = percentChange !== undefined;
+  const percent = Math.abs(percentChange ?? 0);
   const varianceColor =
     percent === 0
       ? "#959595"
@@ -89,7 +91,7 @@ export function SummaryMetricCard({
             <div className="text-muted-foreground max-w-[min(100%,11rem)] shrink-0 text-right text-xs leading-snug font-medium">
               {valueCaption}
             </div>
-          ) : (
+          ) : hasTrend ? (
             <div className="flex shrink-0 items-center gap-2">
               <div
                 className="flex items-center gap-1 text-xs font-medium"
@@ -101,7 +103,7 @@ export function SummaryMetricCard({
                 {comparisonText}
               </span>
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </Card>

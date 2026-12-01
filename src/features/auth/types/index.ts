@@ -5,13 +5,6 @@ export type AuthCredentials = {
   password: string;
 };
 
-export type SignupPayload = AuthCredentials & {
-  firstName: string;
-  lastName: string;
-  phoneNumber: string;
-  role?: string;
-};
-
 export type OtpPayload = {
   code: string;
 };
@@ -20,18 +13,16 @@ export type AuthResponse = {
   token?: string;
   access_token?: string;
   accessToken?: string;
+  refreshToken?: string;
   user?: AuthUser;
   data?: {
     token?: string;
     access_token?: string;
     accessToken?: string;
+    refreshToken?: string;
     user?: AuthUser;
   };
   message?: string;
-};
-
-export type RegisterResponse = {
-  message: string;
 };
 
 export type ForgotPasswordPayload = {
@@ -41,5 +32,13 @@ export type ForgotPasswordPayload = {
 export type ResetPasswordPayload = {
   token: string;
   newPassword: string;
+  confirmPassword: string;
+};
+
+export type InvitedAccountType = "staff" | "trainer" | "member";
+
+export type SetupPasswordPayload = {
+  token: string;
+  password: string;
   confirmPassword: string;
 };

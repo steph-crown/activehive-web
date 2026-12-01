@@ -5,6 +5,7 @@ import { TableFilterBar } from "@/components/molecules/table-filter-bar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DashboardLayout } from "@/features/dashboard/components/dashboard-layout";
 import { useLocationsQuery } from "@/features/locations/services";
+import { useEffectiveLocationFilter } from "@/hooks/use-selected-location";
 import { formatDisplayDate } from "@/lib/display-datetime";
 
 type WithLocation = {
@@ -34,7 +35,8 @@ export function ScheduleStyleTablePage<T extends WithLocation>({
   isLoading = false,
 }: Readonly<ScheduleStyleTablePageProps<T>>) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [locationFilter, setLocationFilter] = useState("all");
+  const [localLocationFilter, setLocationFilter] = useState("all");
+  const locationFilter = useEffectiveLocationFilter(localLocationFilter);
   const [dateFilter, setDateFilter] = useState("");
   const { data: locations, isLoading: locationsLoading } = useLocationsQuery();
 
@@ -103,6 +105,7 @@ export function ScheduleStyleTablePage<T extends WithLocation>({
               onLocationChange={setLocationFilter}
               locations={locationOptions}
               locationDisabled={locationsLoading}
+              showExportButton={false}
               dateValue={dateFilter}
               onDateChange={setDateFilter}
             />

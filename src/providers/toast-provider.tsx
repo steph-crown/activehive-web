@@ -17,8 +17,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
       setToasts((prev) => [...prev, newToast]);
 
-      // Auto remove after duration (default 5 seconds)
-      const duration = toast.duration ?? 5000;
+      // Errors stay longer so there is time to read them.
+      const duration = toast.duration ?? (toast.type === "error" ? 10000 : 5000);
       if (duration > 0) {
         setTimeout(() => {
           removeToast(id);

@@ -1,11 +1,11 @@
 import {
   useQuery,
-  useQueries,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
 import * as React from "react";
 import { formatDisplayDate } from "@/lib/display-datetime";
+import { formatNgn } from "@/lib/format-ngn";
 import { membershipPlansApi } from "./api";
 import type {
   MembershipPlan,
@@ -38,91 +38,77 @@ export const useMembershipPlanQuery = (id: string) =>
     enabled: !!id,
   });
 
-/** All promo codes across plans, for marketing list (GET plan list + GET each plan detail). */
+export type PromoCodeStatus =
+  | "active"
+  | "inactive"
+  | "scheduled"
+  | "used up"
+  | "expired";
+
+/** All promo codes across plans, for the marketing list. */
 export type PromoCodeCatalogRow = {
   id: string;
+  locationId: string;
   location: string;
   planName: string;
   code: string;
   typeLabel: string;
   valueDisplay: string;
   usesDisplay: string;
-  status: "active" | "inactive" | "expired";
+  status: PromoCodeStatus;
   expiresDisplay: string;
   plan: MembershipPlanWithPromoCodes;
   promo: PromoCode;
 };
 
-function catalogStatus(promo: PromoCode): "active" | "inactive" | "expired" {
+function catalogStatus(promo: PromoCode): PromoCodeStatus {
   const now = Date.now();
   const end = new Date(promo.validUntil).getTime();
   if (Number.isNaN(end) || now > end) return "expired";
+  if (promo.maxUses && (promo.currentUses ?? 0) >= promo.maxUses) {
+    return "used up";
+  }
   if (!promo.isActive) return "inactive";
   const start = new Date(promo.validFrom).getTime();
-  if (Number.isNaN(start) || now < start) return "inactive";
-  return "active";
+  return Number.isNaN(start) || now >= start ? "active" : "scheduled";
 }
 
-function formatPromoValue(promo: PromoCode): string {
-  if (promo.discountType === "percentage") {
-    return `${promo.discountValue}%`;
-  }
-  return `₦${Number(promo.discountValue).toLocaleString("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  })}`;
-}
+const formatPromoValue = (promo: PromoCode): string =>
+  promo.discountType === "percentage"
+    ? `${promo.discountValue}%`
+    : formatNgn(Number(promo.discountValue), { decimals: true });
 
 export function usePromoCodesCatalogQuery() {
-  const { data: plans, isPending: plansPending } = useMembershipPlansQuery();
-  const planIds = React.useMemo(
-    () => (plans ?? []).map((p) => p.id),
+  // The plan list already carries each plan's promo codes.
+  const { data: plans, isLoading, error, refetch } = useMembershipPlansQuery();
+
+  const rows = React.useMemo(
+    (): PromoCodeCatalogRow[] =>
+      (plans ?? []).flatMap((plan) =>
+        (plan.promoCodes ?? []).map((promo) => {
+          const uses = promo.currentUses ?? 0;
+          const max = promo.maxUses;
+          return {
+            id: `${plan.id}::${promo.code}`,
+            locationId: plan.locationId,
+            location: plan.location?.locationName || "—",
+            planName: plan.name,
+            code: promo.code,
+            typeLabel:
+              promo.discountType === "percentage" ? "Percentage" : "Fixed",
+            valueDisplay: formatPromoValue(promo),
+            usesDisplay: max != null ? `${uses} / ${max}` : String(uses),
+            status: catalogStatus(promo),
+            expiresDisplay: formatDisplayDate(promo.validUntil),
+            plan,
+            promo,
+          };
+        }),
+      ),
     [plans],
   );
 
-  const detailQueries = useQueries({
-    queries: planIds.map((id) => ({
-      queryKey: membershipPlansQueryKeys.detail(id),
-      queryFn: () => membershipPlansApi.getMembershipPlanById(id),
-      enabled: planIds.length > 0,
-    })),
-  });
-
-  const detailsPending =
-    planIds.length > 0 && detailQueries.some((q) => q.isPending);
-
-  const rows = React.useMemo((): PromoCodeCatalogRow[] => {
-    const out: PromoCodeCatalogRow[] = [];
-    for (let i = 0; i < planIds.length; i++) {
-      const plan = detailQueries[i]?.data;
-      if (!plan?.promoCodes?.length) continue;
-      for (const promo of plan.promoCodes) {
-        const uses = promo.currentUses ?? 0;
-        const max = promo.maxUses;
-        out.push({
-          id: `${plan.id}::${promo.code}`,
-          location: plan.location?.locationName || "—",
-          planName: plan.name,
-          code: promo.code,
-          typeLabel:
-            promo.discountType === "percentage" ? "Percentage" : "Fixed",
-          valueDisplay: formatPromoValue(promo),
-          usesDisplay:
-            max != null ? `${uses} / ${max}` : String(uses),
-          status: catalogStatus(promo),
-          expiresDisplay: formatDisplayDate(promo.validUntil),
-          plan,
-          promo,
-        });
-      }
-    }
-    return out;
-  }, [planIds, detailQueries]);
-
-  return {
-    rows,
-    isLoading: plansPending || detailsPending,
-  };
+  return { rows, isLoading, error, refetch };
 }
 
 export const useCreateMembershipPlanMutation = () => {

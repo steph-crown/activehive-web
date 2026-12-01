@@ -1,7 +1,8 @@
-import * as React from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
+import { QueryError } from "@/components/molecules/query-error";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,6 +20,8 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { MultiSelect } from "@/components/ui/multi-select";
 import {
   Select,
@@ -28,27 +31,31 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useMembersQuery } from "@/features/members/services";
 import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
-import { useMembersQuery } from "@/features/members/services";
-import { useAddClassScheduleAttendanceMutation } from "../services";
+import { isCancelledSession, splitSessions } from "../lib/sessions";
+import {
+  useAddClassScheduleAttendanceMutation,
+  useSessionRosterQuery,
+} from "../services";
 import type { Class } from "../types";
 import { formatScheduleSessionLabel } from "../utils/format-schedule-display";
+
+const MAX_PROOF_BYTES = 10 * 1024 * 1024;
+const PROOF_TYPES = ["image/png", "image/jpeg", "application/pdf"];
 
 const schema = yup.object({
   classScheduleId: yup.string().required("Select a session"),
   memberIds: yup
     .array()
     .of(yup.string().required())
+    .required()
     .min(1, "Select at least one member who attended"),
-  notes: yup.string().optional(),
+  notes: yup.string().defined(),
 });
 
-type FormValues = {
-  classScheduleId: string;
-  memberIds: string[];
-  notes?: string;
-};
+type FormValues = yup.InferType<typeof schema>;
 
 export interface AddClassAttendanceModalProps {
   open: boolean;
@@ -56,6 +63,13 @@ export interface AddClassAttendanceModalProps {
   classItem: Class;
   onSuccess: () => void;
 }
+
+const personName = (
+  person?: { firstName?: string; lastName?: string; email?: string } | null,
+) =>
+  `${person?.firstName ?? ""} ${person?.lastName ?? ""}`.trim() ||
+  person?.email ||
+  "Unknown";
 
 export function AddClassAttendanceModal({
   open,
@@ -66,57 +80,119 @@ export function AddClassAttendanceModal({
   const { showSuccess, showError } = useToast();
   const { mutateAsync: addAttendance, isPending } =
     useAddClassScheduleAttendanceMutation();
+  const [proof, setProof] = useState<File | null>(null);
+  const [confirmingNoShows, setConfirmingNoShows] = useState(false);
 
-  const { data: subscriptions, isLoading: membersLoading } = useMembersQuery(
-    classItem.locationId ?? undefined,
+  // Only sessions that have started can be marked, latest first.
+  const sessions = useMemo(
+    () =>
+      splitSessions(classItem.schedules ?? []).past.filter(
+        (s) => !isCancelledSession(s),
+      ),
+    [classItem.schedules],
   );
 
-  const memberOptions = React.useMemo(() => {
-    const byId = new Map<string, string>();
-    for (const sub of subscriptions ?? []) {
-      const m = sub.member;
-      if (!m?.id) continue;
-      const label = `${m.firstName ?? ""} ${m.lastName ?? ""}`.trim();
-      if (!byId.has(m.id)) {
-        byId.set(m.id, label || m.email || "Unknown");
-      }
-    }
-    return Array.from(byId.entries()).map(([value, label]) => ({
-      value,
-      label,
-    }));
-  }, [subscriptions]);
-
   const form = useForm<FormValues>({
-    resolver: yupResolver(schema) as never,
-    defaultValues: {
-      classScheduleId: "",
-      memberIds: [],
-      notes: "",
-    },
+    resolver: yupResolver(schema),
+    defaultValues: { classScheduleId: "", memberIds: [], notes: "" },
+  });
+  const [sessionId, selectedIds] = useWatch({
+    control: form.control,
+    name: ["classScheduleId", "memberIds"],
   });
 
-  React.useEffect(() => {
-    if (!open) return;
-    const firstId = (classItem.schedules ?? [])[0]?.id ?? "";
-    form.reset({
-      classScheduleId: firstId,
-      memberIds: [],
-      notes: "",
-    });
-  }, [open, classItem.schedules, form]);
+  const roster = useSessionRosterQuery(open ? sessionId : "");
+  const members = useMembersQuery(classItem.locationId ?? undefined, {
+    enabled: open,
+  });
+
+  const bookings = roster.data?.bookings;
+  const booked = useMemo(
+    () => (bookings ?? []).filter((b) => b.status === "booked"),
+    [bookings],
+  );
+
+  const options = useMemo(() => {
+    const byId = new Map<string, string>();
+    // A cancelled or no-show booking can't be changed, so don't offer it.
+    const closed = new Set(
+      (bookings ?? [])
+        .filter((b) => b.status !== "booked")
+        .map((b) => b.memberId),
+    );
+    for (const booking of booked) {
+      byId.set(booking.memberId, `${personName(booking.member)} (booked)`);
+    }
+    // Walk-ins must have an active membership.
+    for (const sub of members.data ?? []) {
+      if (sub.status !== "active" || !sub.member?.id) continue;
+      if (closed.has(sub.member.id) || byId.has(sub.member.id)) continue;
+      byId.set(sub.member.id, personName(sub.member));
+    }
+    return Array.from(byId, ([value, label]) => ({ value, label }));
+  }, [bookings, booked, members.data]);
+
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open && !wasOpen.current) {
+      form.reset({
+        classScheduleId: sessions[0]?.id ?? "",
+        memberIds: [],
+        notes: "",
+      });
+      setProof(null);
+      setConfirmingNoShows(false);
+    }
+    wasOpen.current = open;
+  }, [open, sessions, form]);
+
+  // Start from the session's bookings; staff untick whoever didn't come.
+  const prefilledFor = useRef("");
+  useEffect(() => {
+    if (!open) {
+      prefilledFor.current = "";
+      return;
+    }
+    if (!bookings || prefilledFor.current === sessionId) return;
+    prefilledFor.current = sessionId;
+    form.setValue(
+      "memberIds",
+      booked.map((b) => b.memberId),
+    );
+  }, [open, bookings, booked, sessionId, form]);
+
+  useEffect(() => setConfirmingNoShows(false), [sessionId, selectedIds]);
+
+  const noShowCount = booked.filter(
+    (b) => !selectedIds.includes(b.memberId),
+  ).length;
+
+  const onProofChange = (file: File | undefined) => {
+    if (file && (!PROOF_TYPES.includes(file.type) || file.size > MAX_PROOF_BYTES)) {
+      showError("Unsupported file", "Attach a PNG, JPG or PDF of 10MB or less.");
+      setProof(null);
+      return false;
+    }
+    setProof(file ?? null);
+    return true;
+  };
 
   const onSubmit = async (data: FormValues) => {
+    if (noShowCount > 0 && !confirmingNoShows) {
+      setConfirmingNoShows(true);
+      return;
+    }
     try {
       await addAttendance({
         classId: classItem.id,
         classScheduleId: data.classScheduleId,
         payload: {
-          memberIds: [...data.memberIds],
-          notes: data.notes?.trim() || undefined,
+          memberIds: data.memberIds,
+          notes: data.notes.trim() || undefined,
+          attendanceProof: proof ?? undefined,
         },
       });
-      showSuccess("Attendance recorded", "Members marked as attended.");
+      showSuccess("Attendance recorded", "Attendance was saved.");
       onSuccess();
     } catch (error) {
       showError(
@@ -126,23 +202,18 @@ export function AddClassAttendanceModal({
     }
   };
 
-  const hasSchedules = (classItem.schedules ?? []).length > 0;
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add attendance</DialogTitle>
           <DialogDescription>
-            Choose the session and members who attended. Past sessions may mark
-            non-selected bookings as no-show per your gym rules.
+            Booked members are ticked for you. Untick anyone who didn't attend:
+            they are marked as no-show, which can't be undone.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
-          <form
-            onSubmit={form.handleSubmit(onSubmit)}
-            className="space-y-4"
-          >
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <FormField
               control={form.control}
               name="classScheduleId"
@@ -150,23 +221,27 @@ export function AddClassAttendanceModal({
                 <FormItem>
                   <FormLabel>Session *</FormLabel>
                   <Select
-                    onValueChange={field.onChange}
+                    onValueChange={(value) => {
+                      field.onChange(value);
+                      form.setValue("memberIds", []);
+                      prefilledFor.current = "";
+                    }}
                     value={field.value}
-                    disabled={!hasSchedules}
+                    disabled={sessions.length === 0}
                   >
                     <FormControl>
                       <SelectTrigger className="!h-10 w-full">
                         <SelectValue
                           placeholder={
-                            hasSchedules
+                            sessions.length
                               ? "Select date & time"
-                              : "No sessions scheduled"
+                              : "No session has started yet"
                           }
                         />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {(classItem.schedules ?? []).map((s) => (
+                      {sessions.map((s) => (
                         <SelectItem key={s.id} value={s.id}>
                           {formatScheduleSessionLabel(s)}
                         </SelectItem>
@@ -178,6 +253,14 @@ export function AddClassAttendanceModal({
               )}
             />
 
+            {roster.isError ? (
+              <QueryError
+                title="Couldn't load this session's bookings"
+                error={roster.error}
+                onRetry={() => void roster.refetch()}
+              />
+            ) : null}
+
             <FormField
               control={form.control}
               name="memberIds"
@@ -186,18 +269,18 @@ export function AddClassAttendanceModal({
                   <FormLabel>Members who attended *</FormLabel>
                   <FormControl>
                     <MultiSelect
-                      options={memberOptions}
-                      value={field.value ?? []}
+                      options={options}
+                      value={field.value}
                       onValueChange={field.onChange}
                       placeholder="Select members…"
-                      emptyMessage="No members for this location"
-                      loading={membersLoading}
+                      emptyMessage="No eligible members"
+                      loading={roster.isLoading || members.isLoading}
                       multipleSelectedText="members selected"
                     />
                   </FormControl>
                   <p className="text-muted-foreground text-xs">
-                    List shows members linked to this class location. Adjust if
-                    your team uses a different booking source.
+                    {booked.length} booked. You can also add walk-ins with an
+                    active membership.
                   </p>
                   <FormMessage />
                 </FormItem>
@@ -222,6 +305,29 @@ export function AddClassAttendanceModal({
               )}
             />
 
+            <div className="grid gap-2">
+              <Label htmlFor="attendance-proof">
+                Sign-in sheet or photo (optional)
+              </Label>
+              <Input
+                id="attendance-proof"
+                type="file"
+                accept=".png,.jpg,.jpeg,.pdf"
+                onChange={(event) => {
+                  if (!onProofChange(event.target.files?.[0])) {
+                    event.target.value = "";
+                  }
+                }}
+              />
+            </div>
+
+            {confirmingNoShows ? (
+              <p role="alert" className="text-destructive text-sm font-medium">
+                {noShowCount} booked member{noShowCount === 1 ? "" : "s"} will be
+                marked as no-show. Save again to confirm.
+              </p>
+            ) : null}
+
             <DialogFooter>
               <Button
                 type="button"
@@ -234,9 +340,9 @@ export function AddClassAttendanceModal({
               <Button
                 type="submit"
                 loading={isPending}
-                disabled={!hasSchedules}
+                disabled={sessions.length === 0 || !roster.isSuccess}
               >
-                Save attendance
+                {confirmingNoShows ? "Confirm and save" : "Save attendance"}
               </Button>
             </DialogFooter>
           </form>

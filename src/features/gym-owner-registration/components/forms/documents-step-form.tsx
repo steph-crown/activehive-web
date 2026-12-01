@@ -1,7 +1,6 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,11 +25,16 @@ import { useGymOwnerRegistrationStore } from "@/store";
 import { MissingSessionCard } from "../missing-session-card";
 import { cn } from "@/lib/utils";
 import {
+  DOCUMENT_ACCEPT,
   documentsSchema,
+  earliestAddressProofDate,
   type DocumentsFormValues,
 } from "@/features/gym-owner-registration/schema";
 import { NIGERIA_GOVERNMENT_ID_TYPES } from "@/features/gym-owner-registration/constants/nigeria-government-id-types";
 import { getApiErrorMessage } from "@/lib/get-api-error-message";
+import { toDateKey } from "@/lib/display-datetime";
+import { useResubmitMode } from "../../hooks/use-resubmit-mode";
+
 export function DocumentsStepForm({
   className,
   ...props
@@ -38,9 +42,7 @@ export function DocumentsStepForm({
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
   const sessionId = useGymOwnerRegistrationStore((state) => state.sessionId);
-  const setStepStatus = useGymOwnerRegistrationStore(
-    (state) => state.setStepStatus
-  );
+  const isResubmitting = useResubmitMode();
   const { mutateAsync: submitDocuments, isPending } =
     useDocumentsStepMutation();
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -55,7 +57,7 @@ export function DocumentsStepForm({
     "italic font-light text-muted-foreground";
 
   const form = useForm<DocumentsFormValues>({
-    resolver: yupResolver(documentsSchema) as any,
+    resolver: yupResolver(documentsSchema) as unknown as Resolver<DocumentsFormValues>,
     // defaultValues: {
     //   additionalDocuments: [],
     // },
@@ -81,13 +83,17 @@ export function DocumentsStepForm({
         addressProofDate: data.addressProofDate,
         additionalDocuments,
       });
-      setStepStatus(3, "completed");
-      showSuccess("Documents uploaded", "Next, let's add your locations.");
+      showSuccess(
+        "Documents uploaded",
+        isResubmitting
+          ? "Resubmit your application when you're ready."
+          : "Next, let's add your locations.",
+      );
       Object.values(fileRefs.current).forEach((input) => {
         if (input) input.value = "";
       });
       form.reset();
-      navigate("/gym-locations");
+      navigate(isResubmitting ? "/pending-approval" : "/gym-locations");
     } catch (error) {
       showError(
         "Error",
@@ -97,8 +103,7 @@ export function DocumentsStepForm({
   };
 
   const handleSkip = () => {
-    setStepStatus(3, "skipped");
-    navigate("/gym-locations");
+    navigate(isResubmitting ? "/pending-approval" : "/gym-locations");
   };
 
   return (
@@ -111,8 +116,8 @@ export function DocumentsStepForm({
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="text-2xl font-bold">Step 3 · Compliance documents</h1>
           <p className="text-muted-foreground text-sm text-balance">
-            Upload the required docs to verify your business. We accept PNG,
-            JPG, PDF, and DOCX files up to 5MB.
+            Upload the required docs to verify your business. We accept PNG, JPG
+            and PDF files up to 10MB.
           </p>
         </div>
         <div className="grid gap-6">
@@ -178,7 +183,7 @@ export function DocumentsStepForm({
                   <Input
                     {...field}
                     type="file"
-                    accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx"
+                    accept={DOCUMENT_ACCEPT}
                     ref={(ref) => {
                       fileRefs.current.governmentId = ref;
                     }}
@@ -208,7 +213,7 @@ export function DocumentsStepForm({
                   <Input
                     {...field}
                     type="file"
-                    accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx"
+                    accept={DOCUMENT_ACCEPT}
                     ref={(ref) => {
                       fileRefs.current.addressProof = ref;
                     }}
@@ -234,7 +239,12 @@ export function DocumentsStepForm({
                   Date on the address proof <RequiredAsterisk />
                 </FormLabel>
                 <FormControl>
-                  <Input type="date" {...field} />
+                  <Input
+                    type="date"
+                    min={earliestAddressProofDate()}
+                    max={toDateKey(new Date())}
+                    {...field}
+                  />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -254,7 +264,7 @@ export function DocumentsStepForm({
                   <Input
                     {...field}
                     type="file"
-                    accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx"
+                    accept={DOCUMENT_ACCEPT}
                     multiple
                     ref={(ref) => {
                       fileRefs.current.additionalDocuments = ref;
@@ -280,7 +290,7 @@ export function DocumentsStepForm({
               className="flex-1"
               onClick={handleSkip}
             >
-              Skip for now
+              {isResubmitting ? "Cancel" : "Skip for now"}
             </Button>
           </div>
         </div>
